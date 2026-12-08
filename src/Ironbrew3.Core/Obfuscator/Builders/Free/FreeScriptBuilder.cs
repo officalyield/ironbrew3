@@ -142,6 +142,9 @@ internal class FreeScriptBuilder : ScriptBuilder
         /* Decide, once, which instructions stay on the native fast path (macros + loop/engine heuristics).
            Every protection pass below consults these marks before touching an instruction. */
         var protection = SelectiveVirtualization.Apply(module);
+
+        /* Per build VM plan: opcode rotation, handler splitting, dynamic keys, integrity, shell. */
+        var vmPlan = PolymorphicVm.Create(_customVirtuals);
 #if DEBUG
         Console.WriteLine($"[SelectiveVirtualization] {protection}");
 #endif
@@ -158,11 +161,9 @@ internal class FreeScriptBuilder : ScriptBuilder
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_POLYMORPHICS))
             Polymorphic.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
 
-        /* Instruction fusion: pattern driven super opcodes. When the fusion pass is off the legacy
-           run based super operator pass keeps producing the same output as before. */
-        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS))
-            SuperInstructionFuser.Apply(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
-        else if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS))
+        /* Legacy run based super operator pass (pre-fusion behaviour). */
+        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS) &&
+            !FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS))
             SuperOperator.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
 
         /* Control flow splitting runs before flattening so the flattener sees the split blocks. */
@@ -195,6 +196,12 @@ internal class FreeScriptBuilder : ScriptBuilder
 
         /* MBA operand/key encoding runs last so it sees the final constant indices and jump targets. */
         var mbaSchedule = MbaObfuscator.Apply(module);
+
+        /* Instruction fusion runs here, not earlier: at this point every operand carries its final
+           constant index / jump target, and its aux values are already MBA encoded, so the packed
+           payload is decoded exactly once by the deserializer. */
+        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS))
+            SuperInstructionFuser.Apply(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
         
         
         //if (!IB3.IsRunningFromNUnit) 
@@ -236,16 +243,10 @@ internal class FreeScriptBuilder : ScriptBuilder
 #endif
  
         script += ScriptParts.Start();
+        script += ScriptParts.RawImage;
 
         if (mbaSchedule is not null)
-        {
             script += MbaRewriter.Declarations(mbaSchedule.AuxKey);
-            script = script.Replace(MbaRewriter.AuxDecodePlaceholder, MbaRewriter.AuxDecodeExpression(mbaSchedule.AuxKey));
-        }
-        else
-        {
-            script = script.Replace(MbaRewriter.AuxDecodePlaceholder, MbaRewriter.InlineAuxDecodeExpression);
-        }
 
         var bitwiseOperations = new List<string>
         {
@@ -259,7 +260,7 @@ internal class FreeScriptBuilder : ScriptBuilder
 
         script = bitwiseOperations.Aggregate(script, (current, operation) => current + operation);
         script += ScriptParts.BitwiseXorString;
-        script += ScriptParts.Decoder;
+        script += "DECODER_BLOCK";
         script += ScriptParts.Deserializer;
 
         var constantDeserializer = ScriptParts.ConstantDeserializer;
@@ -351,6 +352,7 @@ internal class FreeScriptBuilder : ScriptBuilder
         script = script.Replace("PROTOTYPEINDEX1", instructionsAreFirst ? "INSTRUCTIONS_INDEX" : "PROTOTYPES_INDEX");
         script = script.Replace("PROTOTYPEINDEX2", instructionsAreFirst ? "PROTOTYPES_INDEX" : "INSTRUCTIONS_INDEX");
         
+        script += "INTEGRITY_BLOCK";
         script += ScriptParts.Wrapper;
         
         var registerSets = new List<Register>
@@ -387,6 +389,7 @@ internal class FreeScriptBuilder : ScriptBuilder
         //var allVirtuals = typeof(Virtual).Assembly.GetTypes().Where(v => v.IsSubclassOf(typeof(Virtual))).Select(Activator.CreateInstance).Cast<Virtual>().ToList();
         var virtuals = new List<Virtual>();
         var deadVirtualSlots = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS) ? 25 : 0;
+        deadVirtualSlots += vmPlan.ExtraDecoyHandlers;
         
         //var virtualCount = allVirtuals.Count;
         for (var index = 0; index < virtualCount; index++)
@@ -447,6 +450,10 @@ internal class FreeScriptBuilder : ScriptBuilder
             previousEnum = @virtual.Enum;
         }
 
+        /* Opcode ids are renumbered once the handler set is final; serializer and dispatcher agree. */
+        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_VMP))
+            PolymorphicVm.RotateOpcodeIds(module, virtuals, _existingEnumMapping);
+
         /* Serialising */
         var serialized = Serializer.Serialize(module, arePrototypesDeseralizedFirst, constantEnumMapping, deserializerOperations, deserializerRegisterSets, _instructionVirtualMapping, mbaSchedule);
         
@@ -462,7 +469,39 @@ internal class FreeScriptBuilder : ScriptBuilder
 #endif
         
         
-        script = script.Replace("BINARY_TREE", BinarySearchTreeBuilder.CreateBinarySearchTree(virtuals).NormalizeWhitespace().ToFullString());
+        /* Aux decoding depends on the MBA schedule; the deserializer template is already in place. */
+        script = script.Replace(MbaRewriter.AuxDecodePlaceholder, mbaSchedule is not null
+            ? MbaRewriter.AuxDecodeExpression(mbaSchedule.AuxKey)
+            : MbaRewriter.InlineAuxDecodeExpression);
+
+        script = script.Replace("DECODER_BLOCK", vmPlan.DynamicKeys
+            ? VmMacroTemplates.DynamicDecoder(vmPlan.KeySchedule)
+            : ScriptParts.Decoder);
+
+        if (vmPlan.DynamicKeys)
+            serialized = PolymorphicVm.RekeyHex(serialized, vmPlan.KeySchedule);
+
+        if (vmPlan.IntegrityChecks)
+        {
+            script = script.Replace("INTEGRITY_BLOCK",
+                VmMacroTemplates.IntegrityDeclarations + VmMacroTemplates.IntegrityGuard(PolymorphicVm.Checksum(serialized)));
+            script = script.Replace("INTEGRITY_HOOK", VmMacroTemplates.IntegrityHook(2048));
+        }
+        else
+        {
+            script = script.Replace("INTEGRITY_BLOCK", string.Empty);
+            script = script.Replace("INTEGRITY_HOOK", string.Empty);
+        }
+
+        var entryExpression = "wrapClosure(module, module[PROTOLIST_INDEX][MAINPROTO_INDEX], {})";
+        script = script.Replace("WRAPPERENTRY", vmPlan.Shell
+            ? VmMacroTemplates.OuterShell(entryExpression)
+            : VmMacroTemplates.PlainEntry(entryExpression));
+
+        script = script.Replace("BINARY_TREE", PolymorphicVm.BuildDispatcher(virtuals, vmPlan));
+        if (Environment.GetEnvironmentVariable("IB3_DUMP_SCRIPT") is { Length: > 0 } scriptPath)
+            File.WriteAllText(scriptPath, script);
+
         var parsed = SyntaxFactory.ParseCompilationUnit(script);
         
         

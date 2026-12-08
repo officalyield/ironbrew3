@@ -244,8 +244,12 @@ bitwise_rshift = bit_lib and bit_lib.rshift or function(a, disp)
 end
 ";
 
+    public const string RawImage = @"
+local ib_image = BYTECODE_STRING;
+";
+
     public const string Decoder = @"
-local bytecode = string_gsub(BYTECODE_STRING, '..', function(d)
+local bytecode = string_gsub(ib_image, '..', function(d)
     return character_set[to_number(d, 16)]
 end)
 	";
@@ -451,6 +455,7 @@ local function wrapClosure(module, proto, upvals)
 	WRAPPERDECLARE6
 	WRAPPERDECLARE7
     while true do
+      INTEGRITY_HOOK
       local inst = instructions[pc];
       pc = pc + 1;
 
@@ -495,7 +500,7 @@ local function wrapClosure(module, proto, upvals)
   return wrapped;
 end;
 
-return wrapClosure(module, module[PROTOLIST_INDEX][MAINPROTO_INDEX], {{}})()
+WRAPPERENTRY
 	";
 
     public const string DeclareTop = @"

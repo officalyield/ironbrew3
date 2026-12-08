@@ -56,6 +56,22 @@ static class Program
     {
         /* Debug switch: IB3_PLAIN=1 disables the instruction level passes so a VM failure can be
            narrowed down to a handler instead of a fused super opcode. */
+        /* IB3_PRESET=maximum turns on every hardening pass (MBA, CFS, VMP, dynamic keys,
+           integrity checks, anti-tamper, CFF) exactly like the documented max preset. */
+        if (string.Equals(Environment.GetEnvironmentVariable("IB3_PRESET"), "maximum", StringComparison.OrdinalIgnoreCase))
+            FeatureFlag.ApplyPreset(SecurityPreset.Maximum);
+
+        /* IB3_DISABLE=CFS,VMP,... turns individual flags off after the preset is applied. */
+        if (Environment.GetEnvironmentVariable("IB3_DISABLE") is { Length: > 0 } disabled)
+        {
+            foreach (var rawName in disabled.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var name = rawName.StartsWith("FREE_VERSION_", StringComparison.Ordinal) ? rawName : "FREE_VERSION_" + rawName;
+                if (Enum.TryParse<Feature>(name, out var feature))
+                    FeatureFlag.Set(feature, false);
+            }
+        }
+
         if (Environment.GetEnvironmentVariable("IB3_NO_STR") == "1")
         {
             FeatureFlag.Set(Feature.XOR_AND_WRAP_STRINGS, false);

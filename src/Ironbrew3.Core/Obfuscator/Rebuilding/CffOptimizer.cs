@@ -1,4 +1,4 @@
-// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using Ironbrew3.Core.Obfuscator.Analysis;
 using Ironbrew3.Core.Obfuscator.IR;
 
@@ -75,8 +75,13 @@ internal static class CffOptimizer
             if (!seen.Add(instruction))
                 continue;
 
+            /* Keep back references truthful: the old target no longer receives this edge. */
+            target.BackReferences.Remove(instruction);
+
             instruction.JumpReference = current;
-            current.BackReferences.Add(instruction);
+            if (!current.BackReferences.Contains(instruction))
+                current.BackReferences.Add(instruction);
+
             threaded++;
         }
 
@@ -97,6 +102,20 @@ internal static class CffOptimizer
         catch (Exception)
         {
             return 0;
+        }
+
+        /* Anything that is still a jump target stays, no matter what the CFG thinks. */
+        var referenced = new HashSet<Instruction>();
+        foreach (var instruction in instructions)
+        {
+            if (instruction.JumpReference is { } jump)
+                referenced.Add(jump);
+
+            if (instruction.AuxJumpReferences is { } auxJumps)
+            {
+                foreach (var auxJump in auxJumps)
+                    referenced.Add(auxJump);
+            }
         }
 
         var keep = new bool[instructions.Count];
@@ -122,6 +141,9 @@ internal static class CffOptimizer
             var instruction = instructions[i];
 
             if (instruction.Opcode is Opcode.RETURN or Opcode.RETURN_MULTRET)
+                continue;
+
+            if (referenced.Contains(instruction))
                 continue;
 
             foreach (var backReference in instruction.BackReferences)
