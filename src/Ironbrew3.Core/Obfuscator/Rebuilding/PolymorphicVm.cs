@@ -185,6 +185,20 @@ end
         return builder.ToString();
     }
 
+    /// <summary>Checksum over the decoded byte stream, mirroring VmMacroTemplates.IntegrityGuard.</summary>
+    public static int ChecksumBytes(string hex)
+    {
+        var sum = 17;
+
+        for (var i = 0; i + 1 < hex.Length; i += 2)
+        {
+            var value = Convert.ToInt32(hex.Substring(i, 2), 16);
+            sum = (int)(((long)sum * 31 + value) % 0x7FFFFFFF);
+        }
+
+        return sum;
+    }
+
     /// <summary>Checksum used by the integrity guard, computed over the ciphered bytecode.</summary>
     public static int Checksum(string hex)
     {

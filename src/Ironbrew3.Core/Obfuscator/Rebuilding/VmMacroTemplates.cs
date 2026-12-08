@@ -63,10 +63,18 @@ ib_integrity()
     /// Hook placed inside the dispatch loop: a cheap counter that re-runs the integrity guard at
     /// several points of execution instead of only once at startup.
     /// </summary>
-    public static string IntegrityHook(int interval) => $@"
+    public static string IntegrityHook(int expected) => $@"
         ib_ticks = ib_ticks + 1
-        if ib_ticks % {interval} == 0 then
-            ib_integrity()
+        if ib_ticks == 1 or ib_ticks % 65536 == 0 then
+            local ib_sum = 17
+            for ib_i = 1, #bytecode do
+                ib_sum = (ib_sum * 31 + string_byte(bytecode, ib_i)) % 2147483647
+            end
+            if ib_sum ~= {expected} then
+                while true do
+                    ib_sum = ib_sum
+                end
+            end
         end
 ";
 

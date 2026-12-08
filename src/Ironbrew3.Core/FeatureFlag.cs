@@ -41,6 +41,7 @@ public static class FeatureFlag
         { Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, false }, // bytecode + VM self checksumming traps
         { Feature.FREE_VERSION_HOT_PATH_NATIVE, true },             // keep hot loops / Instance.new on the fast path
         { Feature.FREE_VERSION_MACROS, true },                      // IB_* macros and marker macros
+        { Feature.FREE_VERSION_DOUBLE_VM, false },                  // second obfuscation pass over the VM (needs a working base VM)
 
         /* Debugging */
         { Feature.IGNORE_MINIFY_STEP, false },
@@ -70,6 +71,7 @@ public static class FeatureFlag
                 Set(Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, false);
                 Set(Feature.FREE_VERSION_HOT_PATH_NATIVE, true);
                 Set(Feature.FREE_VERSION_MACROS, true);
+                Set(Feature.FREE_VERSION_DOUBLE_VM, false);
                 Set(Feature.FREE_VERSION_GENERATES_STATE_MACHINE_CFO, false);
                 Set(Feature.FREE_VERSION_GENERATES_CFO, false);
                 break;
@@ -85,6 +87,7 @@ public static class FeatureFlag
                 Set(Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, true);
                 Set(Feature.FREE_VERSION_HOT_PATH_NATIVE, true);
                 Set(Feature.FREE_VERSION_MACROS, true);
+                Set(Feature.FREE_VERSION_DOUBLE_VM, true);
                 Set(Feature.FREE_VERSION_GENERATES_STATE_MACHINE_CFO, true);
                 Set(Feature.FREE_VERSION_GENERATES_CFO, true);
                 Set(Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS, true);
@@ -123,6 +126,7 @@ public enum Feature
     FREE_VERSION_GENERATES_INTEGRITY_CHECKS, /* VM + bytecode self checksumming */
     FREE_VERSION_HOT_PATH_NATIVE,            /* Keep hot loops and Instance.new on the native fast path */
     FREE_VERSION_MACROS,                     /* IB_* macros */
+    FREE_VERSION_DOUBLE_VM,                  /* Double VM: obfuscate the generated VM again */
 
     /* Debugging */
     IGNORE_MINIFY_STEP,

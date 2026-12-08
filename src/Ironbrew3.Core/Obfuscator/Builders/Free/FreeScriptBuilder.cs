@@ -352,7 +352,6 @@ internal class FreeScriptBuilder : ScriptBuilder
         script = script.Replace("PROTOTYPEINDEX1", instructionsAreFirst ? "INSTRUCTIONS_INDEX" : "PROTOTYPES_INDEX");
         script = script.Replace("PROTOTYPEINDEX2", instructionsAreFirst ? "PROTOTYPES_INDEX" : "INSTRUCTIONS_INDEX");
         
-        script += "INTEGRITY_BLOCK";
         script += ScriptParts.Wrapper;
         
         var registerSets = new List<Register>
@@ -481,17 +480,15 @@ internal class FreeScriptBuilder : ScriptBuilder
         if (vmPlan.DynamicKeys)
             serialized = PolymorphicVm.RekeyHex(serialized, vmPlan.KeySchedule);
 
+        var dispatchHook = new System.Text.StringBuilder();
+
+        if (vmPlan.AntiTamper)
+            dispatchHook.Append(AntiTamperSuite.DispatchHook(4096));
+
         if (vmPlan.IntegrityChecks)
-        {
-            script = script.Replace("INTEGRITY_BLOCK",
-                VmMacroTemplates.IntegrityDeclarations + VmMacroTemplates.IntegrityGuard(PolymorphicVm.Checksum(serialized)));
-            script = script.Replace("INTEGRITY_HOOK", VmMacroTemplates.IntegrityHook(2048));
-        }
-        else
-        {
-            script = script.Replace("INTEGRITY_BLOCK", string.Empty);
-            script = script.Replace("INTEGRITY_HOOK", string.Empty);
-        }
+            dispatchHook.Append(VmMacroTemplates.IntegrityHook(PolymorphicVm.Checksum(serialized)));
+
+        script = script.Replace("INTEGRITY_HOOK", dispatchHook.ToString());
 
         var entryExpression = "wrapClosure(module, module[PROTOLIST_INDEX][MAINPROTO_INDEX], {})";
         script = script.Replace("WRAPPERENTRY", vmPlan.Shell
@@ -535,6 +532,24 @@ internal class FreeScriptBuilder : ScriptBuilder
         var wrapped = new ScriptWrapper(wrappedParameters).Visit(flattenedNode);
         var node = new IdentifierRewriter(serialized, module.EntryPoint).Visit(wrapped);
         var finalized = new DoStatementRewriter().Visit(node);
+
+        if (vmPlan.AntiTamper)
+        {
+            try
+            {
+                /* The anti-tamper suite is prepended after every AST rewriter has run, so the probes
+                   are shipped exactly as written and cost no rewriting time. */
+                var withPrologue = AntiTamperSuite.Build() + "\n" + finalized.ToFullString();
+                var reparsed = LuaSyntaxTree.ParseText(withPrologue, new LuaParseOptions(LuaSyntaxOptions.Luau));
+
+                if (!reparsed.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
+                    finalized = reparsed.GetRoot();
+            }
+            catch (Exception)
+            {
+                /* Never fail a build because the prologue could not be attached. */
+            }
+        }
         
 #if DEBUG
         

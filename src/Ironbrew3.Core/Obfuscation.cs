@@ -149,7 +149,13 @@ public static class IB3
         return bytes;
     }
     
+    /// <summary>Upper bound for the second pass: the double VM is skipped on pathologically large output.</summary>
+    private const int DoubleVmMaxSourceBytes = 2_500_000;
+
     public static (bool, string) Obfuscate(string input, Version version, double id = 0)
+        => Obfuscate(input, version, id, 0);
+
+    private static (bool, string) Obfuscate(string input, Version version, double id, int layer)
     {
 #if DEBUG
         Console.WriteLine("DEBUG!");
@@ -221,7 +227,22 @@ public static class IB3
         var node = obfuscatedBeautified.Minify(CustomNamingStrategies.ShuffledNamingStrategy).GetRoot();
         
         
-        return (true, FeatureFlag.IsEnabled(Feature.INCLUDE_WATERMARK) ? IB3_WATERMARK + node.ToFullString() : node.ToFullString());
+        var result = FeatureFlag.IsEnabled(Feature.INCLUDE_WATERMARK) ? IB3_WATERMARK + node.ToFullString() : node.ToFullString();
+
+        /* Double VM: feed the generated VM script back through the whole pipeline. The second pass gets
+           its own keys, opcode permutation, dispatcher split and entry shell, so the bootstrap that
+           the first pass produced is itself virtualised. */
+        if (layer == 0 &&
+            FeatureFlag.IsEnabled(Feature.FREE_VERSION_DOUBLE_VM) &&
+            result.Length is > 0 and <= DoubleVmMaxSourceBytes)
+        {
+            var (secondOk, second) = Obfuscate(result, version, id, layer + 1);
+
+            if (secondOk && second.Length > 0)
+                return (true, second);
+        }
+
+        return (true, result);
     }
     
     public static void OutputInstructions(string input)
