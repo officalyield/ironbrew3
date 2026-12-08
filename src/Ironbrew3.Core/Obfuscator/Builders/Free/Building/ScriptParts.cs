@@ -416,7 +416,7 @@ instruction[INSTRUTIONENUM_INDEX] = read_integer();
 	";
     public const string AuxRead = @"
 for i = 1, read_byte() do 
-	aux[i] = read_unsigned_integer()
+	aux[i] = AUXDECODE
 end
 	";
     public const string ARegisterRead = @"

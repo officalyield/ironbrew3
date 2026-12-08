@@ -45,8 +45,11 @@ done
 
 compile() {
   name="$1"; shift
+  target="library"
+  main=""
+  if [ "$name" = "Ironbrew3.CLI" ]; then target="exe"; main="-main:Ironbrew3.Program"; fi
   # shellcheck disable=SC2086
-  $DOTNET "$CSC" -nologo -target:library -langversion:latest -nullable:enable \
+  $DOTNET "$CSC" -nologo -target:$target $main -langversion:latest -nullable:enable \
     -unsafe- -warn:0 -deterministic $ANALYZER -out:"$OUT/$name.dll" \
     $refs -r:"$OUT/Ironbrew3.Core.dll" "$@" "$OUT/GlobalUsings.g.cs"
 }

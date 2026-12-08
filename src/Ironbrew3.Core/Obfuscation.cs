@@ -122,7 +122,7 @@ public static class IB3
         var psi = new ProcessStartInfo
         {
             FileName = luauFile,
-            Arguments = $"--binary -g2 -O1 t{session}-source.lua",
+            Arguments = $"--binary -g2 -O{Environment.GetEnvironmentVariable("IB3_OPT") ?? "1"} t{session}-source.lua",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
@@ -184,7 +184,10 @@ public static class IB3
             Console.WriteLine(proto.ToString(luauModule, luauModule.EntryPoint == luauModule.PrototypeList.IndexOf(proto)));
         }
 #endif
-        var module = Rebuilder.Rebuild(luauModule); 
+        var module = Rebuilder.Rebuild(luauModule);
+
+        if (Environment.GetEnvironmentVariable("IB3_DUMP_IR") is { Length: > 0 } irPath)
+            File.WriteAllText(irPath, module.ToString());
         
 #if DEBUG
         Console.WriteLine("--------------------");
@@ -208,6 +211,11 @@ public static class IB3
             default:
                 throw new ArgumentOutOfRangeException(nameof(version), version, null);
         }
+
+        /* Debug aid: IB3_DUMP=<path> writes the pre-minification script so failing handlers can be read. */
+        var dumpPath = Environment.GetEnvironmentVariable("IB3_DUMP");
+        if (!string.IsNullOrEmpty(dumpPath))
+            File.WriteAllText(dumpPath, ((LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace()).ToFullString());
 
         var obfuscatedBeautified = LuaSyntaxTree.Create((LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace());
         var node = obfuscatedBeautified.Minify(CustomNamingStrategies.ShuffledNamingStrategy).GetRoot();

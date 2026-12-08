@@ -3,6 +3,7 @@
 using System.Buffers;
 using System.Text;
 using Ironbrew3.Core.Obfuscator.IR;
+using Ironbrew3.Core.Obfuscator.Rebuilding;
 
 namespace Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 
@@ -33,7 +34,8 @@ internal static class Serializer
 
     public static string Serialize(Module module, bool arePrototypesDeserializedFirst,
         Dictionary<SerializerConstant, int> constantsEnumMapping, List<Deserializer> prototypesOrder,
-        List<Register> registerOrder, Dictionary<Opcode, Virtual> instructionVirtualMapping)
+        List<Register> registerOrder, Dictionary<Opcode, Virtual> instructionVirtualMapping,
+        MbaSchedule? mbaSchedule = null)
     {
         using var serialized = new MemoryStream();
 
@@ -107,7 +109,8 @@ internal static class Serializer
                             WriteByteCD(instruction.AuxValues.Count);
                             foreach (var aux in instruction.AuxValues)
                             {
-                                WriteVariableInteger((uint)aux.Value);
+                                var value = mbaSchedule is null ? aux.Value : mbaSchedule.Encode(aux.Value);
+                                WriteVariableInteger(value);
                             }
                         }
                         else

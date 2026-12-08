@@ -1,4 +1,4 @@
-// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using Ironbrew3.Core.Obfuscator.Builders.Free.Opcodes;
 using Ironbrew3.Core.Obfuscator.IR;
 
@@ -11,11 +11,15 @@ namespace Ironbrew3.Core.Obfuscator.Analysis;
 /// where the basic blocks start and end, which blocks can reach which, and which instruction
 /// indices sit inside a loop. Building that once per prototype keeps CFF, CFS and the
 /// selective-virtualization heuristics from disagreeing with each other.
+///
+/// Everything is dictionary/array based: passes run on multi megabyte bytecode, so no pass here
+/// walks the block list more than once per instruction.
 /// </summary>
 internal sealed class ControlFlowGraph
 {
     internal sealed class BasicBlock
     {
+        public int Index;
         public int Start;
         public int End;                       // inclusive index of the terminator
         public Instruction Terminator = null!;
@@ -39,6 +43,9 @@ internal sealed class ControlFlowGraph
     /// <summary>Slots that belong to an instruction's inline data (upvalue MOVEs, superoperator runs).</summary>
     public bool[] InlineData { get; }
 
+    /// <summary>instruction index -> block index, -1 when the instruction is inline data.</summary>
+    private readonly int[] _blockOf;
+
     private readonly Dictionary<Instruction, int> _indexOf = new();
 
     private ControlFlowGraph(Prototype prototype)
@@ -50,9 +57,12 @@ internal sealed class ControlFlowGraph
             _indexOf[Instructions[i]] = i;
 
         InlineData = BuildInlineMask(Instructions);
+        _blockOf = new int[Instructions.Count];
+        for (var i = 0; i < _blockOf.Length; i++)
+            _blockOf[i] = -1;
     }
 
-    public static ControlFlowGraph Build(Prototype prototype) 
+    public static ControlFlowGraph Build(Prototype prototype)
     {
         var graph = new ControlFlowGraph(prototype);
         graph.BuildBlocks();
@@ -65,13 +75,9 @@ internal sealed class ControlFlowGraph
 
     public BasicBlock? BlockAt(int instructionIndex)
     {
-        foreach (var block in Blocks)
-        {
-            if (instructionIndex >= block.Start && instructionIndex <= block.End)
-                return block;
-        }
-
-        return null;
+        if (instructionIndex < 0 || instructionIndex >= _blockOf.Length) return null;
+        var index = _blockOf[instructionIndex];
+        return index < 0 ? null : Blocks[index];
     }
 
     /// <summary>Number of inline data slots that follow the given instruction.</summary>
@@ -84,7 +90,8 @@ internal sealed class ControlFlowGraph
                 return instruction.PrototypeReference?.UpvalueCount ?? 0;
 
             case Opcode.SUPEROP:
-                return instruction.VirtualRef is SUPEROP superOp ? superOp.Instructions.Count : 0;
+                // Fused operands live in the aux payload, not in following instruction slots.
+                return 0;
 
             default:
                 return 0;
@@ -117,7 +124,6 @@ internal sealed class ControlFlowGraph
             Opcode.JUMP or Opcode.JUMPBACK or Opcode.JUMPX => false,
             Opcode.CFO_JUMP or Opcode.CFO_JUMP_XOR => false,
             Opcode.CFO_DISPATCH => false,
-            Opcode.FORGPREP => true,
             _ => true
         };
     }
@@ -135,7 +141,8 @@ internal sealed class ControlFlowGraph
         var count = Instructions.Count;
         if (count == 0) return;
 
-        var leaders = new SortedSet<int> { 0 };
+        var leaderMask = new bool[count];
+        leaderMask[0] = true;
 
         for (var i = 0; i < count; i++)
         {
@@ -144,50 +151,60 @@ internal sealed class ControlFlowGraph
             var isBranch = instruction.JumpReference is not null;
             var isReturn = instruction.Opcode is Opcode.RETURN or Opcode.RETURN_MULTRET;
 
-            if (isBranch || isReturn)
+            if (!isBranch && !isReturn)
+                continue;
+
+            if (instruction.JumpReference is { } jump)
             {
-                var successors = new List<Instruction>();
-
-                if (instruction.JumpReference is { } jump)
-                    successors.Add(jump);
-
-                if (instruction.AuxJumpReferences is { } auxJumps)
-                    successors.AddRange(auxJumps);
-
-                foreach (var successor in successors)
-                {
-                    var index = IndexOf(successor);
-                    if (index >= 0 && !InlineData[index])
-                        leaders.Add(index);
-                }
-
-                var next = i + 1 + InlineDataSlots(instruction);
-                if (next < count)
-                    leaders.Add(next);
+                var target = IndexOf(jump);
+                if (target >= 0 && !InlineData[target])
+                    leaderMask[target] = true;
             }
+
+            if (instruction.AuxJumpReferences is { } auxJumps)
+            {
+                foreach (var auxJump in auxJumps)
+                {
+                    var target = IndexOf(auxJump);
+                    if (target >= 0 && !InlineData[target])
+                        leaderMask[target] = true;
+                }
+            }
+
+            var next = i + 1 + InlineDataSlots(instruction);
+            if (next < count && !InlineData[next])
+                leaderMask[next] = true;
         }
 
-        var ordered = leaders.Where(index => index < count && !InlineData[index]).ToList();
-        if (ordered.Count == 0 || ordered[0] != 0)
-            ordered.Insert(0, 0);
+        var start = -1;
 
-        for (var i = 0; i < ordered.Count; i++)
+        for (var i = 0; i < count; i++)
         {
-            var start = ordered[i];
-            var limit = i + 1 < ordered.Count ? ordered[i + 1] : count;
-            var end = limit - 1;
+            if (InlineData[i] && start < 0)
+                continue;
 
-            while (end > start && InlineData[end])
-                end--;
+            if (leaderMask[i] || start < 0)
+                start = i;
+
+            var isLast = i == count - 1;
+            var nextIsLeader = !isLast && leaderMask[i + 1];
+
+            if (!isLast && !nextIsLeader)
+                continue;
 
             var block = new BasicBlock
             {
+                Index = Blocks.Count,
                 Start = start,
-                End = Math.Max(start, end),
-                Terminator = Instructions[Math.Min(count - 1, Math.Max(start, end))]
+                End = i,
+                Terminator = Instructions[i]
             };
 
+            for (var position = start; position <= i; position++)
+                _blockOf[position] = block.Index;
+
             Blocks.Add(block);
+            start = -1;
         }
     }
 
@@ -206,19 +223,22 @@ internal sealed class ControlFlowGraph
                     AddEdge(block, auxJump);
             }
 
-            if (FallsThrough(terminator))
-            {
-                var next = block.TerminatorIndex + 1 + InlineDataSlots(terminator);
-                if (next < Instructions.Count)
-                {
-                    var nextBlock = BlockAt(next);
-                    if (nextBlock is not null && !block.Successors.Contains(Blocks.IndexOf(nextBlock)))
-                    {
-                        block.Successors.Add(Blocks.IndexOf(nextBlock));
-                        nextBlock.Predecessors.Add(Blocks.IndexOf(block));
-                    }
-                }
-            }
+            if (!FallsThrough(terminator))
+                continue;
+
+            var next = block.TerminatorIndex + 1 + InlineDataSlots(terminator);
+            if (next >= Instructions.Count)
+                continue;
+
+            var nextBlock = BlockAt(next);
+            if (nextBlock is null)
+                continue;
+
+            if (!block.Successors.Contains(nextBlock.Index))
+                block.Successors.Add(nextBlock.Index);
+
+            if (!nextBlock.Predecessors.Contains(block.Index))
+                nextBlock.Predecessors.Add(block.Index);
         }
     }
 
@@ -230,14 +250,11 @@ internal sealed class ControlFlowGraph
         var targetBlock = BlockAt(targetIndex);
         if (targetBlock is null) return;
 
-        var fromIndex = Blocks.IndexOf(from);
-        var toIndex = Blocks.IndexOf(targetBlock);
+        if (!from.Successors.Contains(targetBlock.Index))
+            from.Successors.Add(targetBlock.Index);
 
-        if (!from.Successors.Contains(toIndex))
-            from.Successors.Add(toIndex);
-
-        if (!targetBlock.Predecessors.Contains(fromIndex))
-            targetBlock.Predecessors.Add(fromIndex);
+        if (!targetBlock.Predecessors.Contains(from.Index))
+            targetBlock.Predecessors.Add(from.Index);
     }
 
     /// <summary>
@@ -253,25 +270,14 @@ internal sealed class ControlFlowGraph
 
             foreach (var successor in latchBlock.Successors)
             {
-                if (successor < latch)
-                {
-                    Loops.Add((successor, latch));
-                    Blocks[successor].IsLoopHeader = true;
-                    MarkLoopBody(successor, latch);
-                    continue;
-                }
+                if (successor > latch) continue;
 
-                // Self loop: the latch is its own header.
-                if (successor == latch)
-                {
-                    Loops.Add((latch, latch));
-                    Blocks[latch].IsLoopHeader = true;
-                    MarkLoopBody(latch, latch);
-                }
+                Loops.Add((successor, latch));
+                Blocks[successor].IsLoopHeader = true;
+                MarkLoopBody(successor, latch);
             }
         }
 
-        // A reachability pass keeps unreachable decoy blocks out of arithmetic later on.
         if (Blocks.Count == 0) return;
 
         var reachable = new bool[Blocks.Count];
@@ -321,7 +327,7 @@ internal sealed class ControlFlowGraph
         foreach (var index in members)
         {
             var block = Blocks[index];
-            for (var position = block.Start; position <= block.End && position < Instructions.Count; position++)
+            for (var position = block.Start; position <= block.End; position++)
                 LoopInstructions.Add(position);
         }
     }

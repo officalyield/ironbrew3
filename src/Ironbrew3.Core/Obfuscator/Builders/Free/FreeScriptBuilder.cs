@@ -158,14 +158,33 @@ internal class FreeScriptBuilder : ScriptBuilder
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_POLYMORPHICS))
             Polymorphic.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
 
-        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS))
+        /* Instruction fusion: pattern driven super opcodes. When the fusion pass is off the legacy
+           run based super operator pass keeps producing the same output as before. */
+        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS))
+            SuperInstructionFuser.Apply(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
+        else if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS))
             SuperOperator.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
+
+        /* Control flow splitting runs before flattening so the flattener sees the split blocks. */
+        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_CFS))
+            ControlFlowSplitter.Apply(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
 
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_STATE_MACHINE_CFO))
             StateMachineCFO.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
 
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_CFO))
             OpaqueJumper.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
+
+        /* Compiler side clean-up: dead state pruning, jump threading, NOP removal. */
+        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_CFF_OPTIMIZER))
+        {
+            var (removed, threaded) = CffOptimizer.Apply(module);
+#if DEBUG
+            Console.WriteLine($"[CffOptimizer] removed {removed} dead instruction(s), threaded {threaded} jump(s)");
+#endif
+            _ = removed;
+            _ = threaded;
+        }
         
         /* based bytecode security feature that does very little */
         AddFakeConstants(module);
@@ -173,6 +192,9 @@ internal class FreeScriptBuilder : ScriptBuilder
         
         module.Shuffle(); 
         module.PrepareForLua();
+
+        /* MBA operand/key encoding runs last so it sees the final constant indices and jump targets. */
+        var mbaSchedule = MbaObfuscator.Apply(module);
         
         
         //if (!IB3.IsRunningFromNUnit) 
@@ -215,9 +237,21 @@ internal class FreeScriptBuilder : ScriptBuilder
  
         script += ScriptParts.Start();
 
+        if (mbaSchedule is not null)
+        {
+            script += MbaRewriter.Declarations(mbaSchedule.AuxKey);
+            script = script.Replace(MbaRewriter.AuxDecodePlaceholder, MbaRewriter.AuxDecodeExpression(mbaSchedule.AuxKey));
+        }
+        else
+        {
+            script = script.Replace(MbaRewriter.AuxDecodePlaceholder, MbaRewriter.InlineAuxDecodeExpression);
+        }
+
         var bitwiseOperations = new List<string>
         {
-            ScriptParts.BitwiseAnd, ScriptParts.BitwiseOr, ScriptParts.BitwiseXor, ScriptParts.BitwiseLeftShift,
+            ScriptParts.BitwiseAnd, ScriptParts.BitwiseOr,
+            mbaSchedule is not null ? MbaRewriter.BitwiseXorMba() : ScriptParts.BitwiseXor,
+            ScriptParts.BitwiseLeftShift,
             ScriptParts.BitwiseRightShift, ScriptParts.CharacterSet, ScriptParts.VersionCheck,
         };
 
@@ -414,7 +448,7 @@ internal class FreeScriptBuilder : ScriptBuilder
         }
 
         /* Serialising */
-        var serialized = Serializer.Serialize(module, arePrototypesDeseralizedFirst, constantEnumMapping, deserializerOperations, deserializerRegisterSets, _instructionVirtualMapping);
+        var serialized = Serializer.Serialize(module, arePrototypesDeseralizedFirst, constantEnumMapping, deserializerOperations, deserializerRegisterSets, _instructionVirtualMapping, mbaSchedule);
         
         
         
@@ -435,18 +469,27 @@ internal class FreeScriptBuilder : ScriptBuilder
         // === Execute Pipeline of ScriptRewriters obfuscation methods ===
         
         
-        var flattenedNode = new ControlFlowFlattener().Visit(parsed).NormalizeWhitespace();
-        if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_MODULIZE))
+        /* IB3_NO_CFF=1 keeps the generated script structurally identical to the template output.
+           It exists so a failing handler can be told apart from a failing AST rewriter. */
+        var skipAstRewriters = Environment.GetEnvironmentVariable("IB3_NO_CFF") == "1";
+
+        var flattenedNode = skipAstRewriters
+            ? parsed
+            : new ControlFlowFlattener().Visit(parsed).NormalizeWhitespace();
+        if (!skipAstRewriters && FeatureFlag.IsEnabled(Feature.FREE_VERSION_MODULIZE))
             flattenedNode = new Modulizer().Visit(flattenedNode).NormalizeWhitespace();
         
         
         //for (var i = 0; i <= RandomNumberGenerator.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
         //    modulizedNode = new OpaquePredicateRewriter().Visit(modulizedNode).NormalizeWhitespace();
         
-        for (var i = 0; i <= RandomNumberGenerator.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
-            flattenedNode = new ControlFlowRewriter(false).Visit(flattenedNode).NormalizeWhitespace();
+        if (!skipAstRewriters)
+        {
+            for (var i = 0; i <= RandomNumberGenerator.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
+                flattenedNode = new ControlFlowRewriter(false).Visit(flattenedNode).NormalizeWhitespace();
 
-        flattenedNode = new OpaquePredicateRewriter().Visit(flattenedNode).NormalizeWhitespace();
+            flattenedNode = new OpaquePredicateRewriter().Visit(flattenedNode).NormalizeWhitespace();
+        }
         //flattenedNode = new RandomRewriter().Visit(flattenedNode);
         // Finalize
         

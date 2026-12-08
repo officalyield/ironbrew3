@@ -54,6 +54,22 @@ static class Program
     
     static void Main(string[] args)
     {
+        /* Debug switch: IB3_PLAIN=1 disables the instruction level passes so a VM failure can be
+           narrowed down to a handler instead of a fused super opcode. */
+        if (Environment.GetEnvironmentVariable("IB3_NO_STR") == "1")
+        {
+            FeatureFlag.Set(Feature.XOR_AND_WRAP_STRINGS, false);
+            FeatureFlag.Set(Feature.PUSH_NUMBERS_INSIDE_VARARG, false);
+        }
+
+        if (Environment.GetEnvironmentVariable("IB3_PLAIN") == "1")
+        {
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS, false);
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_POLYMORPHICS, false);
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS, false);
+            FeatureFlag.Set(Feature.FREE_VERSION_MODULIZE, false);
+        }
+
         // So we can use this as a binary/actual cli
         if (args.Length == 0)
         {

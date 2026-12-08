@@ -131,21 +131,10 @@ internal static class StateMachineCFO
         return blocks;
     }
 
-    private static uint Seed(int a, int d) => (uint)((a & 0xFFFF) * 65536 + (d & 0xFFFF));
+    private static uint Seed(int a, int d) => MbaObfuscator.Seed((uint)a, (uint)d);
 
-    private static uint ApplyMix(uint vstate, int b, int a, int d)
-    {
-        unchecked
-        {
-            switch (b)
-            {
-                case 0: return (uint)(vstate * (uint)a + (uint)d);
-                case 1: return (uint)(((uint)((int)vstate ^ d)) + (uint)a);
-                case 2: return (uint)((vstate + (uint)a) * (uint)d);
-                default: return (uint)((vstate + (uint)a) ^ (uint)d);
-            }
-        }
-    }
+    /* Kept identical to MbaRewriter.StateMix so the C# verifier and the emitted handler agree. */
+    private static uint ApplyMix(uint vstate, int b, int a, int d) => MbaObfuscator.Mix(vstate, b, a, d);
 
     private static uint Rand32() => (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
     private static int  RandInt(int lo, int hi) => RandomNumberGenerator.GetInt32(lo, hi);

@@ -86,11 +86,8 @@ internal static class OpaqueJumper
             }
 
             case Opcode.SUPEROP:
-            {
-                if (instruction.VirtualRef is SUPEROP s)
-                    return s.Instructions.Count;
-                return 11;
-            }
+                // Fused operands live in the aux payload; there is no inline tail to protect.
+                return 0;
         }
 
         return 0;
