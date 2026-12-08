@@ -140,7 +140,9 @@ internal class FreeScriptBuilder : ScriptBuilder
         var virtualCount = allVirtuals.Count;
 
         /* Decide, once, which instructions stay on the native fast path (macros + loop/engine heuristics).
-           Every protection pass below consults these marks before touching an instruction. */
+           MacroSystem markers (IB_NO_VIRTUALIZE, IB_HOT_LOOP, IB_FAST_CALL, IB_NO_FLATTEN,
+           IB_PROTECT_MORE) live in the lifted prototypes as marker constants; every protection pass
+           below consults these marks before touching an instruction. */
         var protection = SelectiveVirtualization.Apply(module);
 
         /* Per build VM plan: opcode rotation, handler splitting, dynamic keys, integrity, shell. */
