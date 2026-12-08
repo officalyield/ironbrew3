@@ -1,6 +1,7 @@
-// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details.
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details.
 using System.Security.Cryptography;
 using Ironbrew3.Core.Compilation.IR;
+using Ironbrew3.Core.Obfuscator.Analysis;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Opcodes;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Opcodes.Vanilla;
@@ -104,6 +105,8 @@ internal static class OpaqueJumper
         var next = instructions[insertAt];
 
         if (NeverPrecede.Contains(prev.Opcode)) return false;
+        if (!SelectiveVirtualization.AllowsFlatten(prev)) return false;
+        if (SelectiveVirtualization.IsFast(next)) return false;
         if (NeverPrecede.Contains(next.Opcode)) return false;
 
         if (TightFollowAnchors.Contains(prev.Opcode)) return false;

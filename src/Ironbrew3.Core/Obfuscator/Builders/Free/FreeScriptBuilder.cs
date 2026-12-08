@@ -3,6 +3,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using IronBrew3.Core.Obfuscator.Builders;
+using Ironbrew3.Core.Obfuscator.Analysis;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 using Ironbrew3.Core.Obfuscator.Debugging;
 using Ironbrew3.Core.Obfuscator.IR;
@@ -137,6 +138,15 @@ internal class FreeScriptBuilder : ScriptBuilder
     {
         var allVirtuals = typeof(Virtual).Assembly.GetTypes().Where(v => v.IsSubclassOf(typeof(Virtual))).Select(Activator.CreateInstance).Cast<Virtual>().ToList();
         var virtualCount = allVirtuals.Count;
+
+        /* Decide, once, which instructions stay on the native fast path (macros + loop/engine heuristics).
+           Every protection pass below consults these marks before touching an instruction. */
+        var protection = SelectiveVirtualization.Apply(module);
+#if DEBUG
+        Console.WriteLine($"[SelectiveVirtualization] {protection}");
+#endif
+        _ = protection;
+
         foreach (var v in allVirtuals.Where(v => module.AllOpcodes.Contains(v.GetOpcode())))
         {
             _instructionVirtualMapping.Add(v.GetOpcode(), v);

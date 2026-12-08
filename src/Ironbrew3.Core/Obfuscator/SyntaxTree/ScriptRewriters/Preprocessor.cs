@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 
 using System.Security.Cryptography;
 
+using Ironbrew3.Core.Obfuscator.SyntaxTree.ScriptRewriters;
 using Loretta.CodeAnalysis;
 using Loretta.CodeAnalysis.Lua;
 using Loretta.CodeAnalysis.Lua.Syntax;
@@ -21,9 +22,17 @@ public sealed partial class Preprocessor : LuaSyntaxRewriter
 
     public static StatementListSyntax Process(SyntaxNode node)
     {
+        MacroSystem.Reset();
+
         var processedNode = ((CompilationUnitSyntax)_Preprocessor.Visit(node));
         
         List<CompilationUnitSyntax> additions = [];
+
+        if (MacroSystem.MarkersUsed)
+        {
+            additions.Add((CompilationUnitSyntax)LuaSyntaxTree.ParseText(MacroSystem.Prelude + "\n",
+                new LuaParseOptions(LuaSyntaxOptions.Luau)).GetRoot());
+        }
         
         if (_addPrivateEncryptionTable)
         {
@@ -401,10 +410,26 @@ end)
         throw new Exception("improper use of " + macro);
     }
     
+    /// <summary>
+    /// Protection macros (§ MacroSystem) expand before anything else touches the tree.
+    /// <c>IB_NO_VIRTUALIZE</c>, <c>IB_HOT_LOOP</c>, <c>IB_FAST_CALL</c>, <c>IB_NO_FLATTEN</c> and
+    /// <c>IB_PROTECT_MORE</c> all take a single function expression.
+    /// </summary>
+    private static SyntaxNode? TryExpandMacro(FunctionCallExpressionSyntax node, string name)
+    {
+        if (!MacroSystem.TryGetMarker(name, out var marker))
+            return null;
+
+        return MacroSystem.Expand(name, marker, node);
+    }
+
     public override SyntaxNode VisitFunctionCallExpression(FunctionCallExpressionSyntax node)
     {
         if (node.Expression is not IdentifierNameSyntax ident)
             return base.VisitFunctionCallExpression(node)!;
+
+        if (TryExpandMacro(node, ident.Name) is { } macro)
+            return macro;
 
         return (ident.Name switch
         {

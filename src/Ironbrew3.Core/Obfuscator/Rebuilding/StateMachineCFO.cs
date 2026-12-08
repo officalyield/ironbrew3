@@ -1,6 +1,7 @@
 ﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details.
 using System.Security.Cryptography;
 using Ironbrew3.Core.Compilation.IR;
+using Ironbrew3.Core.Obfuscator.Analysis;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Opcodes;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Virtuals.Custom;
@@ -88,6 +89,8 @@ internal static class StateMachineCFO
 
             for (var i = Start; i < End - 1; i++)
             {
+                if (!SelectiveVirtualization.AllowsFlatten(insts[i]))
+                    return false;
                 if (ForbiddenInsideBlock.Contains(insts[i].Opcode))
                     return false;
                 if (i > Start && insts[i].BackReferences.Count > 0)

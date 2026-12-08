@@ -1,5 +1,6 @@
 ﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using Ironbrew3.Core.Compilation.IR;
+using Ironbrew3.Core.Obfuscator.Analysis;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 
 namespace Ironbrew3.Core.Obfuscator.IR;
@@ -35,6 +36,9 @@ internal class Instruction : InstructionData
     public Prototype Source;
     public Virtual? VirtualRef;
     public bool Mutated = false;
+
+    /// <summary>Heavy-pass decision made by <see cref="SelectiveVirtualization"/> before any pass runs.</summary>
+    public ProtectionClass Protection = ProtectionClass.Default;
 }
 
 public class AuxValue : InstructionData

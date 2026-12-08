@@ -2,6 +2,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Ironbrew3.Core.Obfuscator.Analysis;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Opcodes;
 using Ironbrew3.Core.Obfuscator.IR;
@@ -32,6 +33,7 @@ internal static class Polymorphic
     }
 
     private static bool IsInstructionValid(Instruction instruction) =>
+        SelectiveVirtualization.AllowsReDispatch(instruction) &&
         instruction.JumpReference is null && !IllegalInstructions.Contains(instruction.Opcode) &&
         instruction.BackReferences.Count <= 0 && instruction.EnumOverride is null && instruction.Mutated == false;
 
