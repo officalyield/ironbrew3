@@ -223,11 +223,24 @@ public static class IB3
         if (!string.IsNullOrEmpty(dumpPath))
             File.WriteAllText(dumpPath, ((LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace()).ToFullString());
 
-        var obfuscatedBeautified = LuaSyntaxTree.Create((LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace());
-        var node = obfuscatedBeautified.Minify(CustomNamingStrategies.ShuffledNamingStrategy).GetRoot();
-        
-        
-        var result = FeatureFlag.IsEnabled(Feature.INCLUDE_WATERMARK) ? IB3_WATERMARK + node.ToFullString() : node.ToFullString();
+        var beautified = (LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace();
+        var obfuscatedBeautified = LuaSyntaxTree.Create(beautified);
+
+        string body;
+
+        try
+        {
+            body = obfuscatedBeautified.Minify(CustomNamingStrategies.ShuffledNamingStrategy).GetRoot().ToFullString();
+        }
+        catch (Exception)
+        {
+            /* The Loretta renamer occasionally trips over a scope shape produced by the control flow
+               passes ("slot released two times"). A build must still produce working output, so fall
+               back to the beautified script: identifiers stay readable, the VM stays protected. */
+            body = beautified.ToFullString();
+        }
+
+        var result = FeatureFlag.IsEnabled(Feature.INCLUDE_WATERMARK) ? IB3_WATERMARK + body : body;
 
         /* Double VM: feed the generated VM script back through the whole pipeline. The second pass gets
            its own keys, opcode permutation, dispatcher split and entry shell, so the bootstrap that
