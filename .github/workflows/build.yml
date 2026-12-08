@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  LUAU_VERSION: "0.685"
+
+jobs:
+  build-and-validate:
+    name: .NET 9 + Luau 0.685
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Fetch Luau ${{ env.LUAU_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -sSL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION}/luau-ubuntu.zip"
+          python3 -c "import zipfile; zipfile.ZipFile('luau.zip').extractall('luau')"
+          chmod +x luau/luau luau/luau-compile luau/luau-analyze || true
+          # Ironbrew3 invokes ./Lua/luau-compile relative to the process working directory,
+          # so the binaries ship next to every project that runs the compiler.
+          mkdir -p src/Ironbrew3.Core/Lua
+          cp luau/luau src/Ironbrew3.Core/Lua/luau
+          cp luau/luau-compile src/Ironbrew3.Core/Lua/luau-compile
+          chmod +x src/Ironbrew3.Core/Lua/luau src/Ironbrew3.Core/Lua/luau-compile
+          # Validation shells out to a PATH-provided `luau` interpreter.
+          echo "$PWD/luau" >> "$GITHUB_PATH"
+          ./luau/luau --version || true
+          ./luau/luau-compile --help >/dev/null || true
+
+      - name: Repo static sanity checks
+        continue-on-error: true
+        run: python3 tools/static_check.py
+
+      - name: Restore
+        run: dotnet restore src/Ironbrew3.sln
+
+      - name: Build (Release)
+        run: dotnet build src/Ironbrew3.sln -c Release --no-restore /p:TreatWarningsAsErrors=false
+
+      - name: Verify obfuscator entrypoint exists
+        run: |
+          set -euo pipefail
+          test -f src/Ironbrew3.CLI/bin/Release/net9.0/Ironbrew3.CLI.dll
+          ls -la src/Ironbrew3.CLI/bin/Release/net9.0/Lua/
+
+      - name: Validation (Ironbrew3.Validation)
+        run: dotnet test src/Ironbrew3.Validation/Ironbrew3.Validation.csproj -c Release --no-build --logger "console;verbosity=normal"
