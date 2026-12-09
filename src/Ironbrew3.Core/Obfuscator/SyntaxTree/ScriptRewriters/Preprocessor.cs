@@ -216,14 +216,14 @@ local __PRIVATE__IB__SCALE__ = 100000000;
     private static FunctionCallExpressionSyntax EncryptString(string data)
     {
         _addPrivateEncryptionTable = true;
-        var key = RandomNumberGenerator.GetInt32(500, 1000);
-        var key2 = RandomNumberGenerator.GetInt32(50, 250);
-        var key3 = RandomNumberGenerator.GetInt32(50, 250);
-        var key4 = RandomNumberGenerator.GetInt32(50, 250);
-        var key5 = RandomNumberGenerator.GetInt32(50, 250);
-        var key6 = RandomNumberGenerator.GetInt32(1000, 2000);
-        var key7 = RandomNumberGenerator.GetInt32(1000, 2000);
-        var key8 = RandomNumberGenerator.GetInt32(-25, 25);
+        var key = Ib3Random.GetInt32(500, 1000);
+        var key2 = Ib3Random.GetInt32(50, 250);
+        var key3 = Ib3Random.GetInt32(50, 250);
+        var key4 = Ib3Random.GetInt32(50, 250);
+        var key5 = Ib3Random.GetInt32(50, 250);
+        var key6 = Ib3Random.GetInt32(1000, 2000);
+        var key7 = Ib3Random.GetInt32(1000, 2000);
+        var key8 = Ib3Random.GetInt32(-25, 25);
         
         var decryption = $@"
 (function(__PRIVATE__IB__ENCRYPTED_TABLE__)
@@ -313,7 +313,7 @@ end)
 
         // data to double
         var number = data;
-        var numKey = RandomNumberGenerator.GetInt32(1000, 5000);
+        var numKey = Ib3Random.GetInt32(1000, 5000);
         // generate 256 byte s-box
         var sBox = new byte[256];
         var sBoxKey = 255;
@@ -374,16 +374,16 @@ end)
         const string alfabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+";
         for (var i = 0; i < encryptionKey.Length; i++)
         {
-            encryptionKey[i] = alfabet[RandomNumberGenerator.GetInt32(0, alfabet.Length)];
+            encryptionKey[i] = alfabet[Ib3Random.GetInt32(0, alfabet.Length)];
         }
         var encryptionKeyString = new string(encryptionKey);
         
         var encrypted = new List<TableFieldSyntax>
         {
-            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(RandomNumberGenerator.GetInt32(0, 255)))),
-            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(RandomNumberGenerator.GetInt32(0, 255)))),
-            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(RandomNumberGenerator.GetInt32(0, 255)))),
-            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(RandomNumberGenerator.GetInt32(0, 255)))),
+            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(Ib3Random.GetInt32(0, 255)))),
+            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(Ib3Random.GetInt32(0, 255)))),
+            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(Ib3Random.GetInt32(0, 255)))),
+            SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(Ib3Random.GetInt32(0, 255)))),
             SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(Cryptography.Base64Encode(Convert.ToBase64String(Encoding.ASCII.GetBytes(encryptionKeyString)))))),
         };
         var parsed = (PrefixExpressionSyntax) SyntaxFactory.ParseExpression(encryption);
@@ -453,24 +453,24 @@ while print do
     print('stop analyzing my software now pls. i will sue you if u keep going.\t\t\t\t\t\t\t\t\t\t\7\t\t\t\t\t\t\t\t\t\t\7\t\t\t\t\t\t\t\t\t\t\7\t\t\tstop analyzing my software now pls. i will sue you if u keep going. - memcorrupt\t\t\t\t\t\t\t\7\t\t\t\t\t\t\t\t\t\t\7\t\t\t\t\t\t\t\t\t\tstop analyzing my software now pls. i will sue you if u keep going. - memcorrupt\7\t\t\t\t\t\t\t\t\t\t\7')
 end
 while true do end
-while {RandomNumberGenerator.GetInt32(1, 10)} do end
+while {Ib3Random.GetInt32(1, 10)} do end
 while true do end
 return {{
 		__index = function() 
             while true do end
-            while {RandomNumberGenerator.GetInt32(1, 10)} do end
+            while {Ib3Random.GetInt32(1, 10)} do end
             while true do end
             return __PRIVATE__IB__VARARG_EXPR_WRAPPER__ 
         end,
 		__newindex = function(__PRIVATE__IB__PASSED_STACK__, __PRIVATE__IB__PASSED_INDEX__)
             while true do end
-            while {RandomNumberGenerator.GetInt32(1, 10)} do end
+            while {Ib3Random.GetInt32(1, 10)} do end
             while true do end
             __PRIVATE__IB__RAWSET__(__PRIVATE__IB__PASSED_STACK__, __PRIVATE__IB__PASSED_INDEX__, __PRIVATE__IB__VARARG_EXPR_WRAPPER__)
         end
 }}
 end)(), (function()
-    local __PRIVATE__IB__STR_REQUEST__ = '{Cryptography.ComputeSha512Hash("__IB__PRIVATE_FUNNY_STRING__{RandomNumberGenerator.GetInt32(1, 500000)}__")}'
+    local __PRIVATE__IB__STR_REQUEST__ = '{Cryptography.ComputeSha512Hash("__IB__PRIVATE_FUNNY_STRING__{Ib3Random.GetInt32(1, 500000)}__")}'
     local __PRIVATE__IB__UPVALUES__ = '__PRIVATE__IB__REQUEST_UPVALUES__'
     
     for i = 1, #__PRIVATE__IB__UPVALUES__ do 
@@ -482,7 +482,7 @@ end)(), (function()
     end
     
     while true do end
-    while {RandomNumberGenerator.GetInt32(1, 10)} do end
+    while {Ib3Random.GetInt32(1, 10)} do end
     while true do end
 end)())
             "),

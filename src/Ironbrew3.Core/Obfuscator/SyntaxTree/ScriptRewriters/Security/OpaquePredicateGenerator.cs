@@ -1,9 +1,9 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 namespace Ironbrew3.Core.Obfuscator.SyntaxTree.ScriptRewriters.Security;
 
 public class OpaquePredicateGenerator
 {
-    private static readonly Random _rng = new Random();
+    
 
     /// <summary>
     /// Generates a predicate: (Condition and Target or Fake).
@@ -13,7 +13,7 @@ public class OpaquePredicateGenerator
     /// <param name="fakeValue">The value used for the "dead" or "fake" code path (default is -1).</param>
     public static string GenerateOpaquePredicate(double targetValue, int maxRandom = 4, double fakeValue = -1)
     {
-        var strat = _rng.Next(0, maxRandom);
+        var strat = Ib3Random.GetInt32(0, maxRandom);
         return strat switch
         {
             0 => GenerateBranchingPredicate(targetValue, fakeValue),
@@ -25,9 +25,9 @@ public class OpaquePredicateGenerator
     public static string GenerateBranchingPredicate(double targetValue, double fakeValue = -1)
     {
         if (Math.Abs(fakeValue - (-1)) < 0.001)
-            fakeValue = _rng.Next(1000, 9999);
+            fakeValue = Ib3Random.GetInt32(1000, 9999);
 
-        var strat = _rng.Next(0, 16);
+        var strat = Ib3Random.GetInt32(0, 16);
 
         return strat switch
         {
@@ -50,7 +50,7 @@ public class OpaquePredicateGenerator
     }
     public static string GenerateDirectPredicate(double targetValue)
     {
-        var strat = _rng.Next(0, 10);
+        var strat = Ib3Random.GetInt32(0, 10);
 
         return strat switch
         {
@@ -76,9 +76,9 @@ public class OpaquePredicateGenerator
     
     public static string GenerateFastOpaquePredicate(double target)
     {
-        var strat = _rng.Next(0, 60);
-        var r = _rng.Next(10, 100);
-        var fake = _rng.Next(1000, 9999);
+        var strat = Ib3Random.GetInt32(0, 60);
+        var r = Ib3Random.GetInt32(10, 100);
+        var fake = Ib3Random.GetInt32(1000, 9999);
         
         return strat switch
         {
@@ -148,8 +148,8 @@ public class OpaquePredicateGenerator
     
     public static string GenerateDirectPredicateWithFunctionUsage(double targetValue)
     {
-        var r = _rng.Next(1, 200000);
-        var strat = _rng.Next(0, 16);
+        var r = Ib3Random.GetInt32(1, 200000);
+        var strat = Ib3Random.GetInt32(0, 16);
 
         return strat switch
         {
@@ -159,7 +159,7 @@ public class OpaquePredicateGenerator
             //3 => $"( {targetValue} + math_deg(0) )",
             //4 => $"( {targetValue} - math_rad(math_deg(0)) )",
             //5 => $"( {targetValue} + math_atan2(0, {r}) )",
-            //6 => $"( {targetValue} / math_pow({_rng.Next(2, 5)}, 0) )",
+            //6 => $"( {targetValue} / math_pow({Ib3Random.GetInt32(2, 5)}, 0) )",
 
             //7 => $"( {targetValue} + #table_concat({{}}) )",
             // 8 => $"( {targetValue} + (select('#', ) ) )", // SYNTAX ERROR?
@@ -177,7 +177,7 @@ public class OpaquePredicateGenerator
     }
 
     private static string GenerateSquareRule(double t, double f) {
-        var n = _rng.Next(2, 20);
+        var n = Ib3Random.GetInt32(2, 20);
         return $"( ((-{n})^2 == {n * n}) and {t} or {f} )";
     }
     private static string GenerateModuloRule(double t, double f) => $"( ( ({t} * 2) % 2 == 0) and {t} or {f} )";
@@ -186,15 +186,15 @@ public class OpaquePredicateGenerator
     private static string GenerateDivSelfRule(double t, double f) => (t == 0) ? $"( (0 == 0) and {t} or {f} )" : $"( (({t} / {t}) == 1) and {t} or {f} )";
     
     private static string GenerateStringLenRule(double t, double f) {
-        var r = Guid.NewGuid().ToString().Substring(0, _rng.Next(4, 10));
+        var r = Guid.NewGuid().ToString().Substring(0, Ib3Random.GetInt32(4, 10));
         return $"( (#{GetLuaString(r)} == {r.Length}) and {t} or {f} )";
     }
     private static string GenerateSubStrRule(double t, double f) {
-        var c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; char ch = c[_rng.Next(c.Length)];
+        var c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; char ch = c[Ib3Random.GetInt32(c.Length)];
         return $"( (string_sub('{ch}xyz', 1, 1) == '{ch}') and {t} or {f} )";
     }
     private static string GenerateByteRule(double t, double f) {
-        var c = (char)_rng.Next(65, 90);
+        var c = (char)Ib3Random.GetInt32(65, 90);
         return $"( (string_byte('{c}') == {(int)c}) and {t} or {f} )";
     }
     private static string GetLuaString(string s) => $"\"{s}\"";

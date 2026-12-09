@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
  namespace Ironbrew3.Core.Obfuscator.Builders.Free.Building;
 
  internal static class ScriptParts
@@ -465,7 +465,7 @@ local function wrapClosure(module, proto, upvals)
       REGISTER3
       REGISTER4
       REGISTER5
-      
+      TRACE_HOOK
 	  BINARY_TREE
     end;
   end;

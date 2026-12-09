@@ -1,4 +1,4 @@
-﻿// This file is a part of the IronBrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the IronBrew3 obfuscation software, see LICENSE for details. 
 // ReSharper disable InconsistentNaming
 //#define TESTING_COMPILER
 
@@ -36,7 +36,7 @@ public static class IB3
     {
         for (var i = 0; i < list.Count; i++)
         {
-            var j = RandomNumberGenerator.GetInt32(i, list.Count);
+            var j = Ib3Random.GetInt32(i, list.Count);
             (list[i], list[j]) = (list[j], list[i]);
         }
     }
@@ -64,9 +64,9 @@ public static class IB3
                 isOffset = false;
             }
             
-            if (offset && RandomNumberGenerator.GetInt32(5) == 1)
+            if (offset && Ib3Random.GetInt32(5) == 1)
             {
-                chunkSize = RandomNumberGenerator.GetInt32(4) == 1 ? chunkSize - 1 : 1;
+                chunkSize = Ib3Random.GetInt32(4) == 1 ? chunkSize - 1 : 1;
                 isOffset = true;
             }
         }
@@ -249,10 +249,26 @@ public static class IB3
             FeatureFlag.IsEnabled(Feature.FREE_VERSION_DOUBLE_VM) &&
             result.Length is > 0 and <= DoubleVmMaxSourceBytes)
         {
-            var (secondOk, second) = Obfuscate(result, version, id, layer + 1);
+            /* The second pass virtualises the bootstrap itself, which is a single prototype of several
+               thousand instructions. Instruction fusion is skipped there: it gives nothing on a payload
+               that already runs once, and on prototypes of that size it interacts badly enough with the
+               long range jumps of the generated dispatcher to produce a script that no longer runs.
+               Every other hardening pass (VMP, dynamic keys, CFS/CFF, MBA, dead virtuals, integrity,
+               anti-tamper) stays on for the outer layer. */
+            var fusionWasEnabled = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS);
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS, false);
 
-            if (secondOk && second.Length > 0)
-                return (true, second);
+            try
+            {
+                var (secondOk, second) = Obfuscate(result, version, id, layer + 1);
+
+                if (secondOk && second.Length > 0)
+                    return (true, second);
+            }
+            finally
+            {
+                FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS, fusionWasEnabled);
+            }
         }
 
         return (true, result);

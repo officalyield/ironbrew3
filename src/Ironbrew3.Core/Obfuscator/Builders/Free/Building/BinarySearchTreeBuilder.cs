@@ -18,7 +18,7 @@ internal static class BinarySearchTreeBuilder
             case 1: // Its just an operation
                 return virtuals[0].GetVirtual().NormalizeWhitespace();
             case 2: // Its a branch
-                return RandomNumberGenerator.GetInt32(3) switch
+                return Ib3Random.GetInt32(3) switch
                 {
                     0 => StatementList(IfStatement(
                         ParseExpression($"{enumName} > {virtuals[0].Enum}"),
@@ -50,7 +50,7 @@ internal static class BinarySearchTreeBuilder
                 var (split1, split2) = (orderedList.Take(orderedList.Count / 2).ToList(),
                     orderedList.Skip(orderedList.Count / 2).ToList());
 
-                return RandomNumberGenerator.GetInt32(2) switch
+                return Ib3Random.GetInt32(2) switch
                 {
                     0 => StatementList(IfStatement(
                         ParseExpression($"{enumName} <= {split1.Last().Enum}"),

@@ -15,7 +15,7 @@ public static partial class CustomNamingStrategies
         while (n > 1)
         {
             n--;
-            var k = RandomNumberGenerator.GetInt32(n + 1);
+            var k = Ib3Random.GetInt32(n + 1);
             (array[k], array[n]) = (array[n], array[k]);
         }
 
@@ -67,7 +67,7 @@ public static partial class CustomNamingStrategies
                 && !SyntaxFacts.IsKeyword(SyntaxFacts.GetKeywordKind(strName)))
                 return strName;
             
-            name.Append(VarStartDigits[RandomNumberGenerator.GetInt32(VarStartDigits.Length)]);
+            name.Append(VarStartDigits[Ib3Random.GetInt32(VarStartDigits.Length)]);
             prefixes++;
         }
 

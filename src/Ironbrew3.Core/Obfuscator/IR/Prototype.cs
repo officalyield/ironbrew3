@@ -208,7 +208,10 @@ internal class Prototype
         {
             var i = Instructions[index];
             
-            var writeType = i.WriteOverride ?? SoftInstruction.TypeMapping[i.Opcode].OpMode;
+            var writeType = i.WriteOverride
+                             ?? (SoftInstruction.TypeMapping.TryGetValue(i.Opcode, out var opcodeData)
+                                 ? opcodeData.OpMode
+                                 : SoftInstruction.WriteType.ABC);
 
             var jumpReference = "";
 

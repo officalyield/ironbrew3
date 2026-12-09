@@ -13,7 +13,8 @@ internal class FORGLOOP : Virtual
 	public override StatementListSyntax GetVirtual() => ReadList(@"
 local res = auxValues[1]
 
-top = OP_A + 6
+-- register layout: A = generator, A+1 = state, A+2 = index, A+3.. = loop variables
+top = OP_A + 2 + res
 
 local it = stack[OP_A]
 
@@ -24,8 +25,6 @@ if ttisfunction(it) then
 	if stack[OP_A + 3] ~= nil then
 		stack[OP_A + 2] = stack[OP_A + 3]
 		pc = OP_D
-	else
-		pc = pc + 1
 	end
 else
 	local ok, vals = coro_resume(generalized_iterators[inst], it, stack[OP_A + 1], stack[OP_A + 2])
@@ -34,7 +33,6 @@ else
 	end
 	if vals == -2 then 
 		generalized_iterators[inst] = nil
-		pc = pc + 1
 	else
 		table_move(vals, 1, res, OP_A + 3, stack)
 

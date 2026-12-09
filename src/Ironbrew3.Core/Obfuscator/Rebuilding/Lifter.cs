@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using Ironbrew3.Core.Compilation;
 using Ironbrew3.Core.Compilation.IR;
 
@@ -196,30 +196,36 @@ public static class Lifter
 
     public static void FixInvalidJumpReferences(SoftModule softModule, SoftPrototype softPrototype)
     {
-        for (var index = 0; index < softPrototype.InstructionList.Count; index++)
-        {
-            var instruction = softPrototype.InstructionList[index];
-            // if the opcode is JUMPTARGET, remove it
-            if (instruction.Opcode == Opcode.JUMPTARGET)
-            {
-                softPrototype.InstructionList.RemoveAt(index);
-                index--;
-                continue;
-            }
+        var instructions = softPrototype.InstructionList;
 
-            switch (instruction.JumpReference?.Opcode)
+        /* A jump may target a JUMPTARGET (PREPVARARGS is turned into one). Those instructions are
+           removed below, so redirect every such edge to the next real instruction first. The old code
+           indexed the list with the bytecode PC, which stops being an index as soon as any earlier pass
+           removed an instruction; IndexOf on the live list is always correct. */
+        var retargeted = true;
+        for (var guard = 0; retargeted && guard < instructions.Count; guard++)
+        {
+            retargeted = false;
+
+            foreach (var instruction in instructions)
             {
-                // Constant/Register aux jump D instruction
-                case Opcode.JUMPTARGET:
-                {
-                    // yikes :)
-                    var reference = softPrototype.InstructionList[instruction.JumpReference!.PC + 1];
-                    instruction.JumpReference = reference;
-                    reference.BackReferences.Add(instruction);
-                    break;
-                }
+                if (instruction.JumpReference is not { Opcode: Opcode.JUMPTARGET } target)
+                    continue;
+
+                var index = instructions.IndexOf(target);
+                if (index < 0 || index + 1 >= instructions.Count)
+                    continue;
+
+                var next = instructions[index + 1];
+                target.BackReferences.Remove(instruction);
+                instruction.JumpReference = next;
+                if (!next.BackReferences.Contains(instruction))
+                    next.BackReferences.Add(instruction);
+                retargeted = true;
             }
         }
+
+        instructions.RemoveAll(instruction => instruction.Opcode == Opcode.JUMPTARGET);
     }
     
     public static void RebuildReferenceInstructions(SoftModule softModule, SoftPrototype softPrototype)
@@ -311,10 +317,13 @@ public static class Lifter
 
                 case Opcode.FORGLOOP:
                 {
+                    /* AUX: variable count in the low 8 bits, the ipairs fast-path flag in bit 31.
+                       Only the count is needed here: the interpreter calls the generator directly,
+                       which is semantically identical to the ipairs fast path. */
                     var aux = instruction.AuxValues![0].Value;
                     instruction.AuxValues = new List<AuxValue>
                     {
-                        new() { Value = aux & 0xf }
+                        new() { Value = aux & 0xff }
                     };
                     break;
                 }
@@ -323,24 +332,36 @@ public static class Lifter
                 case Opcode.NEWCLOSURE:
                 {
                     var deployed = instruction.PrototypeReference;
-                    
-                    instruction.AuxValues = new List<AuxValue> { new() { Value = (uint)deployed.UpvalueCount } };
-                    
-                    /*var auxValues = new List<AuxValue> { new() { Value = deployed.UpvalueCount } };
 
-                    for (var i = 0; i < deployed.UpvalueCount; i++)
+                    /* Lower the CAPTURE descriptors into the NEWCLOSURE aux payload and delete them
+                       from the stream.
+
+                       Luau emits `NEWCLOSURE A D` followed by one CAPTURE per upvalue, and the old
+                       handler read those instructions positionally at run time (`instructions[pc]`).
+                       That made the interpreter depend on instructions that are not part of control
+                       flow: every pass that prunes unreachable code or drops NOPs (CffOptimizer,
+                       SuperInstructionFuser retargeting, dead state pruning) removed them and the
+                       closure then captured whatever instruction happened to follow — the random
+                       "attempt to index nil with number" crash. Packing the descriptors once, here,
+                       removes that coupling entirely. */
+                    var captureAux = new List<AuxValue> { new() { Value = (uint)deployed.UpvalueCount } };
+
+                    for (var captureIndex = 0; captureIndex < deployed.UpvalueCount; captureIndex++)
                     {
-                        var capture = softPrototype.InstructionList[index + 1];
+                        if (index + 1 >= softPrototype.InstructionList.Count)
+                            break;
 
-                        auxValues.Add(new AuxValue
-                        {
-                            Value = capture.A | (capture.B >> 8) // TODO: Test if this works
-                        });
-                        
+                        var capture = softPrototype.InstructionList[index + 1];
+                        if (capture.Opcode != Opcode.CAPTURE)
+                            break;
+
+                        // descriptor = capture type in the high 16 bits, source index in the low 16
+                        captureAux.Add(new AuxValue((uint)((capture.A << 16) | (capture.B & 0xFFFF))));
                         softPrototype.InstructionList.RemoveAt(index + 1);
                     }
 
-                    instruction.AuxValues = auxValues;*/
+                    instruction.AuxValues = captureAux;
+
                     break;
                 }
 
@@ -364,29 +385,25 @@ public static class Lifter
                     instruction.Opcode = Opcode.NEWCLOSURENOUPS;
                     var deployed = instruction.PrototypeReference;
 
-                    // Todo : Remove the reference
-                    /*if (!instruction.ConstantReference!.Removed)
-                    {
-                        instruction.ConstantReference.Removed = true;
-                        softPrototype.ConstantList.Remove(instruction.ConstantReference);
-                    }*/
+                    /* DUPCLOSURE is emitted for a closure whose prototype is a constant; it is still
+                       followed by CAPTURE descriptors whenever a value is captured (a recursive
+                       `local function f` captures f itself this way). Same lowering as NEWCLOSURE. */
+                    var captureAux = new List<AuxValue> { new() { Value = (uint)deployed.UpvalueCount } };
 
-                    var auxValues = new List<AuxValue> { new() { Value = (uint)deployed.UpvalueCount } };
-
-                    /*for (var i = 1; i < deployed.UpvalueCount; i++)
+                    for (var captureIndex = 0; captureIndex < deployed.UpvalueCount; captureIndex++)
                     {
+                        if (index + 1 >= softPrototype.InstructionList.Count)
+                            break;
+
                         var capture = softPrototype.InstructionList[index + 1];
+                        if (capture.Opcode != Opcode.CAPTURE)
+                            break;
 
-                        auxValues.Add(new AuxValue
-                        {
-                            Value = (uint)(capture.A | (capture.B >> 8)) // TODO: Test if this works
-                            // Update it doesnt work
-                        });
-
+                        captureAux.Add(new AuxValue((uint)((capture.A << 16) | (capture.B & 0xFFFF))));
                         softPrototype.InstructionList.RemoveAt(index + 1);
-                    }*/
+                    }
 
-                    instruction.AuxValues = auxValues;
+                    instruction.AuxValues = captureAux;
 
                     break;
                 }

@@ -58,12 +58,14 @@ internal class LiteralNumberRewriter : LuaSyntaxRewriter
 {
     private int _numberIndex = 0;
     private readonly List<double> _varargNumbers = [];
+    /// <summary>Name of the local table that holds the packed numbers.</summary>
+    public const string NumbersTableName = "__IB_NUMS";
 
     private LiteralNumberRewriter()
     {
-        for (var i = 0; i < RandomNumberGenerator.GetInt32(10, 20); i++)
+        for (var i = 0; i < Ib3Random.GetInt32(10, 20); i++)
         {
-            _varargNumbers.Add(RandomNumberGenerator.GetInt32(-2147483647, 2147483647));
+            _varargNumbers.Add(Ib3Random.GetInt32(-2147483647, 2147483647));
         }
     }
 
@@ -79,18 +81,19 @@ internal class LiteralNumberRewriter : LuaSyntaxRewriter
     {
         if (node.IsKind(SyntaxKind.NumericalLiteralExpression) && node.Token.Value is double)
         {
-            var index = RandomNumberGenerator.GetInt32(0, _varargNumbers.Count);
+            var index = Ib3Random.GetInt32(0, _varargNumbers.Count);
             var value = _varargNumbers[index];
+            /* The numbers live in a local table declared once at the top of the wrapper body.
+               Reading them straight out of `...` (the previous `({...})[i]` form) broke as soon as
+               any later rewriter moved the expression into a nested function: there `...` is that
+               function's varargs, not the wrapper's, so the index produced nil and every consumer
+               died with an arithmetic error on nil. */
             var indexExpression = SyntaxFactory.ElementAccessExpression(
-                SyntaxFactory.ParenthesizedExpression(
-                    SyntaxFactory.TableConstructorExpression(
-                        SyntaxFactory.SeparatedList<TableFieldSyntax>(new[] { SyntaxFactory.UnkeyedTableField(SyntaxFactory.VarArgExpression()) })
-                    )
-                ),
+                SyntaxFactory.IdentifierName(NumbersTableName),
                 SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(index + 1))
             );
 
-            switch (RandomNumberGenerator.GetInt32(0, 2))
+            switch (Ib3Random.GetInt32(0, 2))
             {
                 // Todo add different index cases
                 default:
@@ -212,12 +215,12 @@ public class ScriptWrapper(Dictionary<NamedParameterSyntax, ExpressionSyntax> wr
 
             var allBytes = new List<byte>();
             var stringMap = new Dictionary<int, (int, int, int)>();
-            var rnd = new Random();
+            
             
             // Can make the "encryption" better. A harder exec flow
             foreach (var literal in literalStrings)
             {
-                var prvXorKey = rnd.Next(1, 254);
+                var prvXorKey = Ib3Random.GetInt32(1, 254);
                 var prvXorBytes = XorStr(prvXorKey, LuaEncoding.GetBytes(literal.Key));
                 stringMap[literal.Value] = (allBytes.Count, prvXorBytes.Length - 1, prvXorKey);
                 
@@ -246,6 +249,14 @@ public class ScriptWrapper(Dictionary<NamedParameterSyntax, ExpressionSyntax> wr
                 SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(t))));
             
             newNode = rewrittenNode1;
+
+            /* Pack the numbers the wrapper was called with into one local table. Declaring it here,
+               inside the wrapper body, keeps every `__IB_NUMS[i]` reference valid in nested functions
+               that the AST rewriters create later. */
+            var numbersDeclaration = SyntaxFactory.ParseStatement($"local {LiteralNumberRewriter.NumbersTableName} = {{...}}");
+            var root = (CompilationUnitSyntax)newNode;
+            var statementList = root.Statements;
+            newNode = root.Update(statementList.Update(statementList.Statements.Insert(0, numbersDeclaration)), root.EndOfFileToken);
         }
 
 

@@ -31,7 +31,7 @@ internal static class StringEncryption
 
 	    do
 	    {
-		    number = RandomNumberGenerator.GetInt32(0, 250);
+		    number = Ib3Random.GetInt32(0, 250);
 	    } while (existingEnumMapping.Contains(number));
 	    existingEnumMapping.Add(number);
             
@@ -41,7 +41,7 @@ internal static class StringEncryption
     
     public static void Visit(Module module, List<Virtual> customs, Dictionary<Opcode, Virtual> instructionVirtualMapping, HashSet<int> existingEnumMapping)
     {
-	    var xorKey = RandomNumberGenerator.GetInt32(1, 254);
+	    var xorKey = Ib3Random.GetInt32(1, 254);
 		module.Constants.ForEach(c =>
 		{
 			if (c is LuaString luaString)

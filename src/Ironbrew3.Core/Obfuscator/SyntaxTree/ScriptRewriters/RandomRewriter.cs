@@ -1,5 +1,6 @@
 // This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using System.Security.Cryptography;
+using Ironbrew3.Core;
 
 using Loretta.CodeAnalysis;
 using Loretta.CodeAnalysis.Lua;
@@ -14,7 +15,7 @@ public class RandomRewriter : LuaSyntaxRewriter
         var statements = VisitList(node.Statements);
         var newStatements = new List<StatementSyntax>();
 
-        var vars = GetVariables(statements).OrderBy(item => RandomNumberGenerator.GetInt32(10000));
+        var vars = GetVariables(statements).OrderBy(item => Ib3Random.GetInt32(10000));
 
         var localNames = vars.Select(LocalDeclarationName).ToList();
 
@@ -62,7 +63,7 @@ public class RandomRewriter : LuaSyntaxRewriter
                 
             }
 
-            var chc = RandomNumberGenerator.GetInt32(0, 10);
+            var chc = Ib3Random.GetInt32(0, 10);
             switch (chc)
             {
                 // TODO: ADD MORE
@@ -90,12 +91,12 @@ public class RandomRewriter : LuaSyntaxRewriter
         // but they can lower the speed of the code
     {
         var condition = node.Condition;
-        if (RandomNumberGenerator.GetInt32(50) == 0)
+        if (Ib3Random.GetInt32(50) == 0)
         {
             condition = ParenthesizedExpression(condition);
         }
 
-        var chc = RandomNumberGenerator.GetInt32(5);
+        var chc = Ib3Random.GetInt32(5);
         switch (chc)
         {
             // TODO: add more types
@@ -114,7 +115,7 @@ public class RandomRewriter : LuaSyntaxRewriter
                 if (node.ElseClause is null)
                 {
                     // reverse the condition
-                    chc = RandomNumberGenerator.GetInt32(3);
+                    chc = Ib3Random.GetInt32(3);
                     switch (chc)
                     {
                         case 1:
@@ -150,7 +151,7 @@ public class RandomRewriter : LuaSyntaxRewriter
         var right = node.Right;
 
 
-        var pwrap = RandomNumberGenerator.GetInt32(5) == 0;
+        var pwrap = Ib3Random.GetInt32(5) == 0;
 
         if (pwrap)
         {
@@ -181,7 +182,7 @@ public class RandomRewriter : LuaSyntaxRewriter
 
             case SyntaxKind.GreaterThanEqualsToken:
             {
-                var chc = RandomNumberGenerator.GetInt32(2);
+                var chc = Ib3Random.GetInt32(2);
                 switch (chc)
                 {
                     case (0):
@@ -211,7 +212,7 @@ public class RandomRewriter : LuaSyntaxRewriter
 
             case SyntaxKind.LessThanEqualsToken:
             {
-                var chc = RandomNumberGenerator.GetInt32(2);
+                var chc = Ib3Random.GetInt32(2);
                 switch (chc)
                 {
                     case (0):
@@ -246,7 +247,7 @@ public class RandomRewriter : LuaSyntaxRewriter
     public override SyntaxNode? VisitWhileStatement(WhileStatementSyntax node)
     {
         // Turns the while statement into a repeat statement
-        if (RandomNumberGenerator.GetInt32(0, 4) != 0) return base.VisitWhileStatement(node);
+        if (Ib3Random.GetInt32(0, 4) != 0) return base.VisitWhileStatement(node);
         
         var node1 = (StatementListSyntax)Visit(node.Body);
         var condition = (ExpressionSyntax)Visit(node.Condition);

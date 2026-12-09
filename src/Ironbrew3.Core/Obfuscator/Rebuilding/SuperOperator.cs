@@ -25,7 +25,7 @@ internal static class SuperOperator
 
         do
         {
-            number = RandomNumberGenerator.GetInt32(0, 250);
+            number = Ib3Random.GetInt32(0, 250);
         } while (existingEnumMapping.Contains(number));
         existingEnumMapping.Add(number);
             
@@ -97,7 +97,7 @@ internal static class SuperOperator
             
             foreach (var v in @virtual.Instructions)
             {
-                v.EnumOverride = RandomNumberGenerator.GetInt32(0, 200);
+                v.EnumOverride = Ib3Random.GetInt32(0, 200);
                 v.VirtualRef = instructionVirtualMapping[v.Opcode];
                 v.Mutated = true;
             }

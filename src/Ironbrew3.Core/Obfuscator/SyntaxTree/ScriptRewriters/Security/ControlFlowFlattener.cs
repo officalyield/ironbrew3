@@ -29,7 +29,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
         int k;
         do
         {
-            k = RandomNumberGenerator.GetInt32(10000, 1000000000);
+            k = Ib3Random.GetInt32(10000, 1000000000);
         } while (usedRuntimeKeys.Contains(k));
         usedRuntimeKeys.Add(k);
         return k;
@@ -38,7 +38,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
     private static string PickRandomRuntimeTable()
     {
         if (runtimeTableNames.Count == 0) return null;
-        return runtimeTableNames[RandomNumberGenerator.GetInt32(0, runtimeTableNames.Count)];
+        return runtimeTableNames[Ib3Random.GetInt32(0, runtimeTableNames.Count)];
     }
 
     private static string BuildOpaqueExpression(
@@ -48,26 +48,26 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
         if (cffTableValues == null || cffTableValues.Length == 0)
             return targetValue.ToString();
 
-        var numTerms = RandomNumberGenerator.GetInt32(2, 5); // 2..4 terms
+        var numTerms = Ib3Random.GetInt32(2, 5); // 2..4 terms
         var totalOffset = 0;
         var parts = new List<(int sign, string reference)>();
         for (var i = 0; i < numTerms; i++)
         {
-            var sign = RandomNumberGenerator.GetInt32(2) == 0 ? 1 : -1;
+            var sign = Ib3Random.GetInt32(2) == 0 ? 1 : -1;
 
             var useRuntime = pool != null
                              && pool.Count > 0
-                             && RandomNumberGenerator.GetInt32(100) < ChanceRuntimeRefPerTermPct;
+                             && Ib3Random.GetInt32(100) < ChanceRuntimeRefPerTermPct;
 
             if (useRuntime)
             {
-                var entry = pool[RandomNumberGenerator.GetInt32(0, pool.Count)];
+                var entry = pool[Ib3Random.GetInt32(0, pool.Count)];
                 totalOffset += sign * entry.value;
                 parts.Add((sign, $"{entry.tableName}[{entry.key}]"));
             }
             else
             {
-                var idx = RandomNumberGenerator.GetInt32(0, cffTableValues.Length);
+                var idx = Ib3Random.GetInt32(0, cffTableValues.Length);
                 totalOffset += sign * cffTableValues[idx];
                 // Lua is 1-based.
                 parts.Add((sign, $"{cffTableName}[{idx + 1}]"));
@@ -91,7 +91,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
         var opaqueExpr = BuildOpaqueExpression(nextKey, pool);
         var cacheRef = $"{cacheTableName}[{cacheKey}]";
 
-        string code = RandomNumberGenerator.GetInt32(2) == 0
+        string code = Ib3Random.GetInt32(2) == 0
             ? $"if not {cacheRef} then {mName} = {opaqueExpr}; {cacheRef} = {mName}; else {mName} = {cacheRef}; end"
             : $"if {cacheRef} then {mName} = {cacheRef}; else {mName} = {opaqueExpr}; {cacheRef} = {mName}; end";
 
@@ -140,19 +140,19 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
                 #if DEBUG
                 rand = 3;
                 #endif
-                return RandomNumberGenerator.GetInt32(rand) switch
+                return Ib3Random.GetInt32(rand) switch
                 {
                     0 => StatementList(IfStatement(
-                        //ParseExpression($"{name} > {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[0].Enum + RandomNumberGenerator.GetInt32(2, 10))}"), // 10 can be changed to any number between 0 - 10
-                        ParseExpression($"{name} > {nodes[0].Enum + RandomNumberGenerator.GetInt32(2, 10)}"),
+                        //ParseExpression($"{name} > {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[0].Enum + Ib3Random.GetInt32(2, 10))}"), // 10 can be changed to any number between 0 - 10
+                        ParseExpression($"{name} > {nodes[0].Enum + Ib3Random.GetInt32(2, 10)}"),
                         nodes[1].@virtual,
                         [],
                         ElseClause(nodes[0].@virtual.NormalizeWhitespace())
                     )),
 
                     1 => StatementList(IfStatement(
-                        //ParseExpression($"{name} < {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[1].Enum - RandomNumberGenerator.GetInt32(2, 10))}"),
-                        ParseExpression($"{name} < {nodes[1].Enum - RandomNumberGenerator.GetInt32(2, 10)}"),
+                        //ParseExpression($"{name} < {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[1].Enum - Ib3Random.GetInt32(2, 10))}"),
+                        ParseExpression($"{name} < {nodes[1].Enum - Ib3Random.GetInt32(2, 10)}"),
                         nodes[0].@virtual,
                         [],
                         ElseClause(nodes[1].@virtual.NormalizeWhitespace())
@@ -173,7 +173,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
                 var (split1, split2) = (orderedList.Take(orderedList.Count / 2).ToList(),
                     orderedList.Skip(orderedList.Count / 2).ToList());
 
-                return RandomNumberGenerator.GetInt32(2) switch
+                return Ib3Random.GetInt32(2) switch
                 {
                     0 => StatementList(IfStatement(
                         ParseExpression($"{name} <= {split1.Last().Enum}"),
@@ -255,22 +255,22 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
         if (statements.Count < 8)
             return StatementList(statements);
 
-        var splitStatements = statements.ToList().SplitList(RandomNumberGenerator.GetInt32(2, 4), true);
+        var splitStatements = statements.ToList().SplitList(Ib3Random.GetInt32(2, 4), true);
 
-        var mName = "cffMain_" + RandomNumberGenerator.GetInt32(0, 1000000000);
+        var mName = "cffMain_" + Ib3Random.GetInt32(0, 1000000000);
         var wName = mName;
-        var whileKey = RandomNumberGenerator.GetInt32(splitStatements.Count + 20, splitStatements.Count + 40);
+        var whileKey = Ib3Random.GetInt32(splitStatements.Count + 20, splitStatements.Count + 40);
 
         var variables = GetVariables(statements);
 
         // Dispatch key generation (unchanged).
         var keys = new List<int>();
-        var key = RandomNumberGenerator.GetInt32(10, splitStatements.Count + 20);
+        var key = Ib3Random.GetInt32(10, splitStatements.Count + 20);
         for (var index = 0; index < splitStatements.Count + 5; index++)
         {
             do
             {
-                key += RandomNumberGenerator.GetInt32(15, 50);
+                key += Ib3Random.GetInt32(15, 50);
             } while (keys.Contains(key));
 
             keys.Add(key);
@@ -284,7 +284,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
         if (runtimeInitialized && splitStatements.Count >= 1 && runtimeTableNames.Count > 0)
         {
             cacheGroupIdx = splitStatements.Count >= 2
-                ? RandomNumberGenerator.GetInt32(1, splitStatements.Count)
+                ? Ib3Random.GetInt32(1, splitStatements.Count)
                 : 0;
             cacheKey       = GetUniqueRuntimeKey();
             cacheTableName = PickRandomRuntimeTable();
@@ -310,17 +310,17 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
 
             if (runtimeInitialized
                 && runtimeTableNames.Count > 0
-                && RandomNumberGenerator.GetInt32(100) < ChanceRuntimeActionPct)
+                && Ib3Random.GetInt32(100) < ChanceRuntimeActionPct)
             {
                 var canMutate = mutationsSafe && poolForThisGroup.Count > 0;
                 var willMutate = canMutate
-                    && RandomNumberGenerator.GetInt32(100) < ChanceMutateWhenActingPct;
+                    && Ib3Random.GetInt32(100) < ChanceMutateWhenActingPct;
 
                 if (willMutate)
                 {
-                    var existingIdx = RandomNumberGenerator.GetInt32(0, poolForThisGroup.Count);
+                    var existingIdx = Ib3Random.GetInt32(0, poolForThisGroup.Count);
                     var existing = poolForThisGroup[existingIdx];
-                    var newValue = RandomNumberGenerator.GetInt32(-500000, 500000);
+                    var newValue = Ib3Random.GetInt32(-500000, 500000);
 
                     var expr = BuildOpaqueExpression(newValue, poolForThisGroup);
                     injectedStmts.Add(ParseStatement(
@@ -334,7 +334,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
                 {
                     var newTable = PickRandomRuntimeTable();
                     var newKey   = GetUniqueRuntimeKey();
-                    var newValue = RandomNumberGenerator.GetInt32(-500000, 500000);
+                    var newValue = Ib3Random.GetInt32(-500000, 500000);
 
                     string stmt;
                     if (mutationsSafe)
@@ -379,14 +379,14 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
 
             for (var i = injectedStmts.Count - 1; i > 0; i--)
             {
-                var j = RandomNumberGenerator.GetInt32(0, i + 1);
+                var j = Ib3Random.GetInt32(0, i + 1);
                 (injectedStmts[i], injectedStmts[j]) = (injectedStmts[j], injectedStmts[i]);
             }
             
             var maxInsertPos = FindMaxInsertPosition(modifiedStatement);
             foreach (var stmt in injectedStmts)
             {
-                var insertPos = RandomNumberGenerator.GetInt32(maxInsertPos + 1);
+                var insertPos = Ib3Random.GetInt32(maxInsertPos + 1);
                 modifiedStatement.Insert(insertPos, stmt);
                 maxInsertPos++;
             }
@@ -410,7 +410,7 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
             last = index;
         }
 
-        nodes.Add((keys[last+1], StatementList(RandomNumberGenerator.GetInt32(3) == 0 ? BreakStatement() : ParseStatement($"{wName} = {keys[last+1]};")).NormalizeWhitespace(), ""));
+        nodes.Add((keys[last+1], StatementList(Ib3Random.GetInt32(3) == 0 ? BreakStatement() : ParseStatement($"{wName} = {keys[last+1]};")).NormalizeWhitespace(), ""));
 
         var binaryTree = CreateBinarySearchTree(nodes, mName).NormalizeWhitespace();
 
@@ -449,28 +449,28 @@ public class ControlFlowFlattener : LuaSyntaxRewriter
     public override SyntaxNode VisitCompilationUnit(CompilationUnitSyntax node)
     {
         // runtime state setup
-        cffTableName = "cffTable_" + RandomNumberGenerator.GetInt32(0, 1000000000);
+        cffTableName = "cffTable_" + Ib3Random.GetInt32(0, 1000000000);
         runtimeTableNames.Clear();
         usedRuntimeKeys.Clear();
         runtimeInitialized = false;
 
-        var numTables = RandomNumberGenerator.GetInt32(3,7);
+        var numTables = Ib3Random.GetInt32(3,7);
         var usedNames = new HashSet<string>();
         for (var i = 0; i < numTables; i++)
         {
             string tn;
             do
             {
-                tn = "runtimeTable_" + RandomNumberGenerator.GetInt32(0, 1000000000);
+                tn = "runtimeTable_" + Ib3Random.GetInt32(0, 1000000000);
             } while (!usedNames.Add(tn));
             runtimeTableNames.Add(tn);
         }
 
-        var cffSize = RandomNumberGenerator.GetInt32(12, 24);
+        var cffSize = Ib3Random.GetInt32(12, 24);
         cffTableValues = new int[cffSize];
         for (var i = 0; i < cffSize; i++)
         {
-            cffTableValues[i] = RandomNumberGenerator.GetInt32(-500000, 500000);
+            cffTableValues[i] = Ib3Random.GetInt32(-500000, 500000);
         }
 
         runtimeInitialized = true;

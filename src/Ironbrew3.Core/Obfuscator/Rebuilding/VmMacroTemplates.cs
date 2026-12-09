@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using System.Text;
 
 namespace Ironbrew3.Core.Obfuscator.Rebuilding;
@@ -41,6 +41,67 @@ end)
         return builder.ToString();
     }
 
+    /// <summary>
+    /// Image decoders.
+    ///
+    /// The image travels as a hex string (a Lua string literal cannot carry bytes above 0x7F: they are
+    /// re-escaped as UTF-8, which changes the byte length). Decoding goes through a 256 entry lookup
+    /// table built once, so per byte the work is one string_sub and one table index. The old version ran
+    /// a string_gsub callback per byte, which dominated the bootstrap and became a second interpreted
+    /// pass inside a double VM.
+    ///
+    /// Both decoders are a single <c>local x = (function() ... end)()</c> statement on purpose: the AST
+    /// flatteners rewrite top level statements, and a bare <c>for</c> loop at the top level was being
+    /// split across state machine cases (producing scripts that do not even parse).
+    /// </summary>
+    public static string ByteDecoder() => @"
+local bytecode = (function()
+    local lookup = {}
+    for code = 0, 255 do
+        lookup[string_format('%02X', code)] = string_char(code)
+    end
+    local parts = {}
+    local count = #ib_image / 2
+    for index = 1, count do
+        local at = index * 2 - 1
+        parts[index] = lookup[string_sub(ib_image, at, at + 1)]
+    end
+    return table_concat(parts)
+end)()
+";
+
+    /// <summary>Image decoder that also undoes the per-build key rotation.</summary>
+    public static string DynamicByteDecoder(int[] keys)
+    {
+        var builder = new StringBuilder();
+        builder.Append("local keys = { ");
+        for (var i = 0; i < keys.Length; i++)
+        {
+            if (i > 0) builder.Append(", ");
+            builder.Append(keys[i]);
+        }
+        builder.Append(" }\n");
+        builder.Append(@"
+local bytecode = (function()
+    local lookup = {}
+    for code = 0, 255 do
+        lookup[string_format('%02X', code)] = string_char(code)
+    end
+    local parts = {}
+    local keyCount = #keys
+    local count = #ib_image / 2
+    for index = 1, count do
+        local at = index * 2 - 1
+        local value = string_byte(lookup[string_sub(ib_image, at, at + 1)])
+        parts[index] = string_char(bitwise_xor(value, keys[((index - 1) % keyCount) + 1]))
+    end
+    return table_concat(parts)
+end)()
+");
+
+        return builder.ToString();
+    }
+
     /// <summary>Bytecode integrity guard. Returns the recomputed checksum of the loaded image.</summary>
     public static string IntegrityGuard(int expected) => $@"
 local function ib_integrity()
@@ -60,12 +121,16 @@ ib_integrity()
 ";
 
     /// <summary>
-    /// Hook placed inside the dispatch loop: a cheap counter that re-runs the integrity guard at
-    /// several points of execution instead of only once at startup.
+    /// Hook placed inside the dispatch loop.
+    ///
+    /// The first tick runs the full checksum once. Every later checkpoint only verifies the image
+    /// length and a handful of sampled windows: a full hash over a 100 KB image every few thousand
+    /// instructions made long runs quadratic (a 46 KB VM script went from 0.3 s to 57 s), and a patch
+    /// that survives the length check still has to keep every sampled window intact.
     /// </summary>
-    public static string IntegrityHook(int expected) => $@"
+    public static string IntegrityHook(int expected, int expectedLength, int[] sampleOffsets, int sampleChecksum) => $@"
         ib_ticks = ib_ticks + 1
-        if ib_ticks == 1 or ib_ticks % 65536 == 0 then
+        if ib_ticks == 1 then
             local ib_sum = 17
             for ib_i = 1, #bytecode do
                 ib_sum = (ib_sum * 31 + string_byte(bytecode, ib_i)) % 2147483647
@@ -75,8 +140,39 @@ ib_integrity()
                     ib_sum = ib_sum
                 end
             end
+        elseif ib_ticks % 65536 == 0 then
+            if #bytecode ~= {expectedLength} then
+                while true do
+                    ib_sum = 0
+                end
+            end
+            local ib_sum = 17
+            for ib_i = 1, {sampleOffsets.Length} do
+                local ib_off = ib_offsets[ib_i]
+                for ib_k = 0, 7 do
+                    ib_sum = (ib_sum * 31 + string_byte(bytecode, ib_off + ib_k)) % 2147483647
+                end
+            end
+            if ib_sum ~= {sampleChecksum} then
+                while true do
+                    ib_sum = ib_sum
+                end
+            end
         end
 ";
+
+    /// <summary>Declaration of the sampled integrity windows used by <see cref="IntegrityHook"/>.</summary>
+    public static string IntegritySampleTable(int[] sampleOffsets)
+    {
+        var builder = new StringBuilder("local ib_offsets = { ");
+        for (var i = 0; i < sampleOffsets.Length; i++)
+        {
+            if (i > 0) builder.Append(", ");
+            builder.Append(sampleOffsets[i]);
+        }
+        builder.Append(" }\n");
+        return builder.ToString();
+    }
 
     /// <summary>Declaration that must accompany <see cref="IntegrityHook"/>.</summary>
     public const string IntegrityDeclarations = @"

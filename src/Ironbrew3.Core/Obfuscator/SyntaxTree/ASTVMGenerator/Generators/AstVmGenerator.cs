@@ -160,7 +160,7 @@ public partial class AstVmGenerator
             var assigned = false;
             for (var attempt = 0; attempt < maxAttempts; attempt++)
             {
-                v = RandomNumberGenerator.GetInt32(Options.PcMin, Options.PcMax);
+                v = Ib3Random.GetInt32(Options.PcMin, Options.PcMax);
                 if (!used.Add(v)) 
                     continue;
                 
@@ -203,7 +203,7 @@ public partial class AstVmGenerator
         if (max == 0) 
             return;
 
-        var n = RandomNumberGenerator.GetInt32(min, max + 1);
+        var n = Ib3Random.GetInt32(min, max + 1);
         for (var i = 0; i < n; i++)
         {
             var name = Options.MangleNames ? RandomIdent(_takenNames) : NextFixedKeyName();
@@ -231,7 +231,7 @@ public partial class AstVmGenerator
         var inits = new List<long>(_rollingKeyNames.Count);
         for (var i = 0; i < _rollingKeyNames.Count; i++)
         {
-            var v = RandomNumberGenerator.GetInt32(1, Math.Max(2, Options.RollingKeyInitMagnitude));
+            var v = Ib3Random.GetInt32(1, Math.Max(2, Options.RollingKeyInitMagnitude));
             inits.Add(v);
         }
 
@@ -357,7 +357,7 @@ public partial class AstVmGenerator
     }
 
 
-    private long NextKey() => RandomNumberGenerator.GetInt32(1, Math.Max(2, Options.PcKeyMax));
+    private long NextKey() => Ib3Random.GetInt32(1, Math.Max(2, Options.PcKeyMax));
 
     private static string CombineLiteralAndMix(long literal, string terms)
     {
@@ -490,16 +490,16 @@ public partial class AstVmGenerator
         {
             var prefix = new string(new[]
             {
-                letters[RandomNumberGenerator.GetInt32(0, 26)],
-                letters[RandomNumberGenerator.GetInt32(0, 26)],
+                letters[Ib3Random.GetInt32(0, 26)],
+                letters[Ib3Random.GetInt32(0, 26)],
             });
-            var name = prefix + "_" + RandomNumberGenerator.GetInt32(100_000_000, int.MaxValue);
+            var name = prefix + "_" + Ib3Random.GetInt32(100_000_000, int.MaxValue);
             if (taken.Add(name)) return name;
         }
         throw new InvalidOperationException("Could not allocate a unique mangled name");
     }
 
-    public static bool ChanceHits(int pct) => pct > 0 && RandomNumberGenerator.GetInt32(0, 100) < pct;
+    public static bool ChanceHits(int pct) => pct > 0 && Ib3Random.GetInt32(0, 100) < pct;
 
-    public static int Roll(int n) => RandomNumberGenerator.GetInt32(0, n);
+    public static int Roll(int n) => Ib3Random.GetInt32(0, n);
 }

@@ -25,7 +25,7 @@ internal static class Polymorphic
 
         do
         {
-            number = RandomNumberGenerator.GetInt32(0, 250);
+            number = Ib3Random.GetInt32(0, 250);
         } while (existingEnumMapping.Contains(number));
         existingEnumMapping.Add(number);
             
@@ -52,7 +52,7 @@ internal static class Polymorphic
                 if (totalInPrototype > 3)
                     break;
 
-                if (!IsInstructionValid(instruction) || RandomNumberGenerator.GetInt32(0, 100) <= 50) continue;
+                if (!IsInstructionValid(instruction) || Ib3Random.GetInt32(0, 100) <= 50) continue;
                 
                 var @enum = GetAvailableEnum(instructionVirtualMapping, existingEnumMapping);
                 var @virtual = new POLYMORPHIC

@@ -127,10 +127,36 @@ internal class Module
                     case Opcode.JUMPXEQKS_1:
                     {
                         instruction.AuxValues![0].Value = (uint)Constants.IndexOf(instruction.ConstantReference!) + 1;
-                        instruction.D = instructions.IndexOf(instruction.JumpReference!) + 1;
                         break;
                     }
+                }
+            }
+        }
 
+        FinalizeJumps();
+    }
+
+    /// <summary>
+    /// Rewrites every jump operand to the absolute 1-based index of its target instruction.
+    ///
+    /// It is deliberately separate from <see cref="PrepareForLua"/>: constant indices are frozen by
+    /// <c>PrepareForLua</c> (they are MBA encoded right afterwards), but jump targets are relative to
+    /// the instruction array, and any pass that inserts or removes instructions after
+    /// <c>PrepareForLua</c> — instruction fusion is the one that does — invalidates them.
+    /// Re-running this method is safe and idempotent: it always recomputes from
+    /// <see cref="Instruction.JumpReference"/> and never accumulates.
+    /// </summary>
+    public void FinalizeJumps()
+    {
+        foreach (var prototype in Prototypes)
+        {
+            var instructions = prototype.Instructions;
+            if (instructions is null) continue;
+
+            foreach (var instruction in instructions)
+            {
+                switch (instruction.Opcode)
+                {
                     // D jumps
                     case Opcode.FORNLOOP_STATIC_MUTATED:
                     case Opcode.FORNLOOP:
@@ -138,7 +164,7 @@ internal class Module
                     case Opcode.FORGLOOP:
                     case Opcode.FORGLOOP_DEFAULT:
                     case Opcode.FORGLOOP_GENERIC:
-                    case Opcode.FORGPREP_INEXT: 
+                    case Opcode.FORGPREP_INEXT:
                     case Opcode.FORGPREP_NEXT:
                     case Opcode.FORGPREP:
                     case Opcode.FORGPREP_END:
@@ -157,6 +183,10 @@ internal class Module
                     case Opcode.JUMPXEQKB_0_1:
                     case Opcode.JUMPXEQKB_1_0:
                     case Opcode.JUMPXEQKB_1_1:
+                    case Opcode.JUMPXEQKN_0:
+                    case Opcode.JUMPXEQKN_1:
+                    case Opcode.JUMPXEQKS_0:
+                    case Opcode.JUMPXEQKS_1:
                     case Opcode.CFO_JUMP:
                     case Opcode.CFO_OPAQUE_TRUE:
                     case Opcode.CFO_OPAQUE_FALSE:
@@ -164,7 +194,7 @@ internal class Module
                         instruction.D = instructions.IndexOf(instruction.JumpReference!) + 1;
                         break;
                     }
-                    
+
                     case Opcode.CFO_JUMP_XOR:
                     {
                         var target = instructions.IndexOf(instruction.JumpReference!) + 1;
@@ -184,7 +214,6 @@ internal class Module
                         }
                         break;
                     }
-
                 }
             }
         }

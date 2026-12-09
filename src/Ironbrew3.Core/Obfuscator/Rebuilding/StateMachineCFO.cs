@@ -136,8 +136,8 @@ internal static class StateMachineCFO
     /* Kept identical to MbaRewriter.StateMix so the C# verifier and the emitted handler agree. */
     private static uint ApplyMix(uint vstate, int b, int a, int d) => MbaObfuscator.Mix(vstate, b, a, d);
 
-    private static uint Rand32() => (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
-    private static int  RandInt(int lo, int hi) => RandomNumberGenerator.GetInt32(lo, hi);
+    private static uint Rand32() => (uint)Ib3Random.GetInt32(1, int.MaxValue);
+    private static int  RandInt(int lo, int hi) => Ib3Random.GetInt32(lo, hi);
 
     private static CFO_STATE_SEED? _seedVirtual;
     private static CFO_STATE_MIX?  _mixVirtual;
@@ -200,7 +200,7 @@ internal static class StateMachineCFO
     private static int AllocateEnum(HashSet<int> map)
     {
         int n;
-        do { n = RandomNumberGenerator.GetInt32(0, 250); } while (map.Contains(n));
+        do { n = Ib3Random.GetInt32(0, 250); } while (map.Contains(n));
         map.Add(n);
         return n;
     }
@@ -235,7 +235,7 @@ internal static class StateMachineCFO
                 var block = blocks[bi];
                 if (!block.IsFlattenable(insts)) continue;
 
-                if (RandomNumberGenerator.GetInt32(0, 100) >= FlattenChancePercent) continue;
+                if (Ib3Random.GetInt32(0, 100) >= FlattenChancePercent) continue;
 
                 if (TryFlatten(prototype, insts, block, instructionVirtualMapping, existingEnumMapping, customs))
                 {

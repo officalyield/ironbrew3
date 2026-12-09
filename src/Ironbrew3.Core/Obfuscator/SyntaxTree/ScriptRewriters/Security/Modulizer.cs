@@ -85,7 +85,7 @@ public class Modulizer : LuaSyntaxRewriter
         int number;
         do
         {
-            number = RandomNumberGenerator.GetInt32(-10000, 10000);
+            number = Ib3Random.GetInt32(-10000, 10000);
         } while (usedNames.Contains(number.ToString()));
 
         usedNames.Add(number.ToString());
@@ -100,10 +100,10 @@ public class Modulizer : LuaSyntaxRewriter
         do
         {
             var maxLen = 3 + attempts / 64;
-            var len = RandomNumberGenerator.GetInt32(1, maxLen);
+            var len = Ib3Random.GetInt32(1, maxLen);
             var sb = new StringBuilder(prefix);
             for (var i = 0; i < len; i++)
-                sb.Append(IdentChars[RandomNumberGenerator.GetInt32(IdentChars.Length)]);
+                sb.Append(IdentChars[Ib3Random.GetInt32(IdentChars.Length)]);
             name = sb.ToString();
             attempts++;
         } while (LuaKeywords.Contains(name) || !usedNames.Add(name));
@@ -392,7 +392,7 @@ public class Modulizer : LuaSyntaxRewriter
             var tryExtract =
                 extractionsDone < ExtractionsPerListMax
                 && remaining >= MinChunkLen
-                && RandomNumberGenerator.GetInt32(100) < ChanceExtractAtPositionPct;
+                && Ib3Random.GetInt32(100) < ChanceExtractAtPositionPct;
 
             if (tryExtract && TryExtractChunkAt(input, i, out var callStmt, out var consumed))
             {
@@ -404,7 +404,7 @@ public class Modulizer : LuaSyntaxRewriter
 
             if (input[i] is LocalVariableDeclarationStatementSyntax lvd
                 && lvd.EqualsValues is not null
-                && RandomNumberGenerator.GetInt32(100) < ChanceExtractLocalVarRhsPct
+                && Ib3Random.GetInt32(100) < ChanceExtractLocalVarRhsPct
                 && TryExtractLocalVarRhs(lvd, out var lvReplacement))
             {
                 output.Add(lvReplacement);
@@ -432,7 +432,7 @@ public class Modulizer : LuaSyntaxRewriter
         var maxLen = Math.Min(MaxChunkLen, input.Count - i);
         if (maxLen < MinChunkLen) return false;
 
-        var length = RandomNumberGenerator.GetInt32(MinChunkLen, maxLen + 1);
+        var length = Ib3Random.GetInt32(MinChunkLen, maxLen + 1);
         var chunk  = input.GetRange(i, length);
 
         var enclosing = FlatLocals();
@@ -522,11 +522,11 @@ public class Modulizer : LuaSyntaxRewriter
 
     private static string BuildFakeMethod(string methodName, List<string> allMethods)
     {
-        var paramCount = RandomNumberGenerator.GetInt32(FakeMethodMinParams, FakeMethodMaxParams + 1);
+        var paramCount = Ib3Random.GetInt32(FakeMethodMinParams, FakeMethodMaxParams + 1);
         var paramNames = new List<string>();
         while (paramNames.Count < paramCount)
         {
-            var p = FakeParamPool[RandomNumberGenerator.GetInt32(FakeParamPool.Length)];
+            var p = FakeParamPool[Ib3Random.GetInt32(FakeParamPool.Length)];
             if (!paramNames.Contains(p)) paramNames.Add(p);
         }
         
@@ -535,12 +535,12 @@ public class Modulizer : LuaSyntaxRewriter
         var locals = new List<string>(paramNames);
         var body = new StringBuilder();
 
-        var numOps = RandomNumberGenerator.GetInt32(FakeBodyMinOps, FakeBodyMaxOps + 1);
+        var numOps = Ib3Random.GetInt32(FakeBodyMinOps, FakeBodyMaxOps + 1);
         for (var op = 0; op < numOps; op++)
         {
             string? line = null;
             if (harvestedSnippets.Count > 0
-                && RandomNumberGenerator.GetInt32(100) < ChanceUseHarvestedSnippetPct)
+                && Ib3Random.GetInt32(100) < ChanceUseHarvestedSnippetPct)
             {
                 line = BuildHarvestedSnippetLine(locals, paramNames);
             }
@@ -549,12 +549,12 @@ public class Modulizer : LuaSyntaxRewriter
             body.AppendLine(line);
         }
 
-        if (locals.Count > 0 && RandomNumberGenerator.GetInt32(100) < 60)
+        if (locals.Count > 0 && Ib3Random.GetInt32(100) < 60)
         {
-            var retCount = RandomNumberGenerator.GetInt32(1, Math.Min(3, locals.Count) + 1);
+            var retCount = Ib3Random.GetInt32(1, Math.Min(3, locals.Count) + 1);
             var rets = new List<string>();
             for (var r = 0; r < retCount; r++)
-                rets.Add(locals[RandomNumberGenerator.GetInt32(locals.Count)]);
+                rets.Add(locals[Ib3Random.GetInt32(locals.Count)]);
             body.AppendLine($"return {string.Join(", ", rets)};");
         }
 
@@ -566,16 +566,16 @@ public class Modulizer : LuaSyntaxRewriter
         if (harvestedSnippets.Count == 0) return null;
 
         var snippet = harvestedSnippets[
-            RandomNumberGenerator.GetInt32(harvestedSnippets.Count)];
+            Ib3Random.GetInt32(harvestedSnippets.Count)];
 
         var renames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var freeName in snippet.CleanFreeNames)
         {
             string target;
             if (availableLocals.Count > 0)
-                target = availableLocals[RandomNumberGenerator.GetInt32(availableLocals.Count)];
+                target = availableLocals[Ib3Random.GetInt32(availableLocals.Count)];
             else
-                target = FakeParamPool[RandomNumberGenerator.GetInt32(FakeParamPool.Length)];
+                target = FakeParamPool[Ib3Random.GetInt32(FakeParamPool.Length)];
             renames[freeName] = target;
         }
 
@@ -625,82 +625,82 @@ public class Modulizer : LuaSyntaxRewriter
 
     private static string BuildFakeOperation(int opIndex, List<string> locals, List<string> allMethods)
     {
-        var kind = RandomNumberGenerator.GetInt32(7);
+        var kind = Ib3Random.GetInt32(7);
 
         switch (kind)
         {
             case 0:
             {
                 if (locals.Count == 0) goto case 1;
-                var target = locals[RandomNumberGenerator.GetInt32(locals.Count)];
-                var opSym  = new[] { "+", "-", "*" }[RandomNumberGenerator.GetInt32(3)];
-                var rhs    = RandomNumberGenerator.GetInt32(100) < 50 && locals.Count > 1
-                    ? locals[RandomNumberGenerator.GetInt32(locals.Count)]
-                    : RandomNumberGenerator.GetInt32(1, 64).ToString();
+                var target = locals[Ib3Random.GetInt32(locals.Count)];
+                var opSym  = new[] { "+", "-", "*" }[Ib3Random.GetInt32(3)];
+                var rhs    = Ib3Random.GetInt32(100) < 50 && locals.Count > 1
+                    ? locals[Ib3Random.GetInt32(locals.Count)]
+                    : Ib3Random.GetInt32(1, 64).ToString();
                 return $"{target} = ({target} or 0) {opSym} {rhs};";
             }
 
             case 1:
             {
-                var name = $"v{opIndex}_{RandomNumberGenerator.GetInt32(0, 10000)}";
+                var name = $"v{opIndex}_{Ib3Random.GetInt32(0, 10000)}";
                 locals.Add(name);
-                var seed = locals.Count > 1 && RandomNumberGenerator.GetInt32(2) == 0
-                    ? locals[RandomNumberGenerator.GetInt32(locals.Count - 1)]
-                    : RandomNumberGenerator.GetInt32(0, 256).ToString();
+                var seed = locals.Count > 1 && Ib3Random.GetInt32(2) == 0
+                    ? locals[Ib3Random.GetInt32(locals.Count - 1)]
+                    : Ib3Random.GetInt32(0, 256).ToString();
                 return $"local {name} = {seed};";
             }
 
             case 2:
             {
-                var m = allMethods[RandomNumberGenerator.GetInt32(allMethods.Count)];
-                var argCount = RandomNumberGenerator.GetInt32(0, Math.Min(4, locals.Count + 1));
+                var m = allMethods[Ib3Random.GetInt32(allMethods.Count)];
+                var argCount = Ib3Random.GetInt32(0, Math.Min(4, locals.Count + 1));
                 var args = new List<string>();
                 for (var k = 0; k < argCount; k++)
-                    args.Add(locals.Count > 0 && RandomNumberGenerator.GetInt32(100) < 70
-                        ? locals[RandomNumberGenerator.GetInt32(locals.Count)]
-                        : RandomNumberGenerator.GetInt32(0, 100).ToString());
+                    args.Add(locals.Count > 0 && Ib3Random.GetInt32(100) < 70
+                        ? locals[Ib3Random.GetInt32(locals.Count)]
+                        : Ib3Random.GetInt32(0, 100).ToString());
                 return $"{moduleName}[{m}]({string.Join(", ", args)});";
             }
 
             case 3:
             {
                 var cond = locals.Count > 0
-                    ? $"{locals[RandomNumberGenerator.GetInt32(locals.Count)]} ~= nil"
+                    ? $"{locals[Ib3Random.GetInt32(locals.Count)]} ~= nil"
                     : "true";
                 var inner = locals.Count > 0
-                    ? $"{locals[RandomNumberGenerator.GetInt32(locals.Count)]} = "
-                      + $"{RandomNumberGenerator.GetInt32(0, 100)}"
+                    ? $"{locals[Ib3Random.GetInt32(locals.Count)]} = "
+                      + $"{Ib3Random.GetInt32(0, 100)}"
                     : "";
                 return $"if {cond} then {inner}; end";
             }
 
             case 4:
             {
-                var limit = RandomNumberGenerator.GetInt32(2, 10);
-                var counter = $"i{opIndex}_{RandomNumberGenerator.GetInt32(0, 10000)}";
+                var limit = Ib3Random.GetInt32(2, 10);
+                var counter = $"i{opIndex}_{Ib3Random.GetInt32(0, 10000)}";
                 var inner = locals.Count > 0
-                    ? $"{locals[RandomNumberGenerator.GetInt32(locals.Count)]} = "
-                      + $"({locals[RandomNumberGenerator.GetInt32(locals.Count)]} or 0) + {counter}"
+                    ? $"{locals[Ib3Random.GetInt32(locals.Count)]} = "
+                      + $"({locals[Ib3Random.GetInt32(locals.Count)]} or 0) + {counter}"
                     : "";
                 return $"for {counter} = 1, {limit} do {inner}; end";
             }
 
             case 5:
             {
-                var cnt = $"c{opIndex}_{RandomNumberGenerator.GetInt32(0, 10000)}";
+                var cnt = $"c{opIndex}_{Ib3Random.GetInt32(0, 10000)}";
                 locals.Add(cnt);
-                var start = RandomNumberGenerator.GetInt32(1, 8);
+                var start = Ib3Random.GetInt32(1, 8);
                 return $"local {cnt} = {start}; repeat {cnt} = {cnt} - 1; until {cnt} <= 0;";
             }
 
             default:
             {
-                var t = $"t{opIndex}_{RandomNumberGenerator.GetInt32(0, 10000)}";
+                var t = $"t{opIndex}_{Ib3Random.GetInt32(0, 10000)}";
                 locals.Add(t);
-                var key = RandomNumberGenerator.GetInt32(1, 16);
+                var key = Ib3Random.GetInt32(1, 16);
                 var val = locals.Count > 0
-                    ? locals[RandomNumberGenerator.GetInt32(locals.Count)]
-                    : RandomNumberGenerator.GetInt32(0, 100).ToString();
+                    ? locals[Ib3Random.GetInt32(locals.Count)]
+                    : Ib3Random.GetInt32(0, 100).ToString();
                 return $"local {t} = {{}}; {t}[{key}] = {val};";
             }
         }
@@ -721,7 +721,7 @@ public class Modulizer : LuaSyntaxRewriter
 
         HarvestSnippetsFromTree(node);
 
-        var numFakes = RandomNumberGenerator.GetInt32(NumFakeMethodsMin, NumFakeMethodsMax + 1);
+        var numFakes = Ib3Random.GetInt32(NumFakeMethodsMin, NumFakeMethodsMax + 1);
         for (var i = 0; i < numFakes; i++)
             fakeMethodNames.Add(GenerateNumName().ToString());
 
@@ -747,7 +747,7 @@ public class Modulizer : LuaSyntaxRewriter
 
         for (var x = methodDefs.Count - 1; x > 0; x--)
         {
-            var y = RandomNumberGenerator.GetInt32(0, x + 1);
+            var y = Ib3Random.GetInt32(0, x + 1);
             (methodDefs[x], methodDefs[y]) = (methodDefs[y], methodDefs[x]);
         }
 
@@ -1318,7 +1318,7 @@ public class Modulizer : LuaSyntaxRewriter
                 return node;
             }
             
-            return IdentifierName(unnamedIdentifiers[RandomNumberGenerator.GetInt32(unnamedIdentifiers.Count)]);
+            return IdentifierName(unnamedIdentifiers[Ib3Random.GetInt32(unnamedIdentifiers.Count)]);
         }
     }
 }

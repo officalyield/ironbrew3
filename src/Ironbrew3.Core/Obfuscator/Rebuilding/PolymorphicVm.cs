@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using System.Security.Cryptography;
 using System.Text;
 using Ironbrew3.Core.Obfuscator.Builders.Free.Building;
@@ -66,15 +66,15 @@ internal static class PolymorphicVm
         };
 
         if (plan.HandlerSplitting && virtuals.Count >= 8)
-            plan.HandlerSplitModulus = 2 + RandomNumberGenerator.GetInt32(0, 3); // 2..4
+            plan.HandlerSplitModulus = 2 + Ib3Random.GetInt32(0, 3); // 2..4
 
-        plan.ExtraDecoyHandlers = plan.HandlerSplitting ? RandomNumberGenerator.GetInt32(16, 49) : 0;
+        plan.ExtraDecoyHandlers = plan.HandlerSplitting ? Ib3Random.GetInt32(16, 49) : 0;
 
         if (plan.DynamicKeys)
         {
-            plan.KeySchedule = new int[4 + RandomNumberGenerator.GetInt32(0, 5)];
+            plan.KeySchedule = new int[4 + Ib3Random.GetInt32(0, 5)];
             for (var i = 0; i < plan.KeySchedule.Length; i++)
-                plan.KeySchedule[i] = RandomNumberGenerator.GetInt32(1, 256);
+                plan.KeySchedule[i] = Ib3Random.GetInt32(1, 256);
         }
 
         plan.DispatchGuard = plan.HandlerSplitting
@@ -93,7 +93,7 @@ internal static class PolymorphicVm
         if (!Enabled || virtuals.Count == 0)
             return 0;
 
-        var offset = RandomNumberGenerator.GetInt32(1, 200);
+        var offset = Ib3Random.GetInt32(1, 200);
 
         foreach (var @virtual in virtuals)
             @virtual.Enum = (@virtual.Enum + offset) % 250;
@@ -197,6 +197,66 @@ end
         }
 
         return sum;
+    }
+
+    /// <summary>
+    /// Renders the ciphered image as a Lua table of byte values.
+    ///
+    /// A byte table beats every string encoding here: the bootstrap can rebuild the image with one
+    /// string_char per 64 byte chunk and no per-character callback, and it costs no escaping rules. When
+    /// a key schedule is present every entry is already XORed with the rotating key the decoder undoes.
+    /// </summary>
+    public static string BytesToLuaTable(string hex, int[] keys)
+    {
+        var bytes = HexToBytes(hex);
+        var builder = new StringBuilder(bytes.Length * 4 + 8);
+        builder.Append('{');
+
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            if (i > 0) builder.Append(',');
+            var value = keys.Length > 0 ? bytes[i] ^ keys[i % keys.Length] : bytes[i];
+            builder.Append(value);
+        }
+
+        builder.Append('}');
+        return builder.ToString();
+    }
+
+    /// <summary>Decodes the serializer's hex form into raw bytes.</summary>
+    public static byte[] HexToBytes(string hex)
+    {
+        var bytes = new byte[hex.Length / 2];
+        for (var i = 0; i + 1 < hex.Length; i += 2)
+            bytes[i / 2] = (byte)Convert.ToInt32(hex.Substring(i, 2), 16);
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// Checksum of a few sampled windows of the decoded image. The periodic integrity check uses it:
+    /// hashing the whole image on every checkpoint is quadratic in the image size and dominated the
+    /// runtime of large payloads.
+    /// </summary>
+    public static int SampleChecksum(string hex, int[] offsets, int window)
+    {
+        unchecked
+        {
+            var sum = 17;
+            foreach (var offset in offsets)
+            {
+                for (var k = 0; k < window; k++)
+                {
+                    var index = (offset - 1 + k) * 2;
+                    if (index + 1 >= hex.Length) continue;
+
+                    var value = Convert.ToInt32(hex.Substring(index, 2), 16);
+                    sum = (int)(((long)sum * 31 + value) % 0x7FFFFFFF);
+                }
+            }
+
+            return sum;
+        }
     }
 
     /// <summary>Checksum used by the integrity guard, computed over the ciphered bytecode.</summary>

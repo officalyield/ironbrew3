@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 
 using System.Buffers;
 using System.Text;
@@ -32,12 +32,22 @@ internal static class Serializer
     }
     
 
+    /// <summary>Per-build debug output of every serialized instruction and its dispatcher id.</summary>
+    private static StreamWriter? _debugStream;
+
     public static string Serialize(Module module, bool arePrototypesDeserializedFirst,
         Dictionary<SerializerConstant, int> constantsEnumMapping, List<Deserializer> prototypesOrder,
         List<Register> registerOrder, Dictionary<Opcode, Virtual> instructionVirtualMapping,
         MbaSchedule? mbaSchedule = null)
     {
         using var serialized = new MemoryStream();
+
+        if (Environment.GetEnvironmentVariable("IB3_DUMP_STREAM") is { Length: > 0 } streamPath)
+        {
+            _debugStream = new StreamWriter(streamPath);
+            _debugStream.AutoFlush = true;
+        }
+
 
         void WriteByte(byte value) => serialized.WriteByte(value);
         
@@ -84,6 +94,12 @@ internal static class Serializer
 
         void WriteInstruction(Instruction instruction)
         {
+            if (_debugStream is not null)
+            {
+                var resolved = instruction.EnumOverride ?? instructionVirtualMapping[instruction.Opcode].Enum;
+                _debugStream.WriteLine($"{instruction.Opcode} -> {resolved}");
+            }
+
             foreach (var register in registerOrder)
             {
                 switch (register)
@@ -204,6 +220,9 @@ internal static class Serializer
             WriteConstants();
             WritePrototypes();
         }
+
+        _debugStream?.Dispose();
+        _debugStream = null;
 
         return Format(serialized.ToArray());
     }

@@ -25,7 +25,7 @@ public partial class AstVmGenerator
             var attempts = 0;
             do
             {
-                p = RandomNumberGenerator.GetInt32(Options.PcMin, Options.PcMax);
+                p = Ib3Random.GetInt32(Options.PcMin, Options.PcMax);
                 
                 if (++attempts > 100) 
                     break;
@@ -120,8 +120,8 @@ public partial class AstVmGenerator
         {
             var t = PickTarget();
             var f = PickTarget();
-            var lhs = RandomNumberGenerator.GetInt32(0, 100);
-            var rhs = RandomNumberGenerator.GetInt32(0, 100);
+            var lhs = Ib3Random.GetInt32(0, 100);
+            var rhs = Ib3Random.GetInt32(0, 100);
             var op = Roll(4) switch
             {
                 0 => "<",

@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using System.Text;
 
 namespace Ironbrew3.Core.Obfuscator.Rebuilding;
@@ -41,6 +41,16 @@ local function ib_terminate()
         ib_spin = ib_spin + 1
         ib_spin = ib_spin - 1
     end
+end
+");
+
+        /* Anti-hook / anti-loadstring layer: it refuses to run when the bootstrap's own primitives are
+           wrapped. Host independent: a plain Luau host has no loadstring, so the strict path is skipped. */
+        builder.Append(HookDefense.Build());
+        builder.Append(@"
+local ib_hook_ok, ib_hook_clean = pcall(ib_hook_defense)
+if not ib_hook_ok or not ib_hook_clean then
+    ib_terminate()
 end
 ");
 

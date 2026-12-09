@@ -18,19 +18,19 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
             case 1: // Its just an operation
                 return nodes[0].@virtual.NormalizeWhitespace();
             case 2: // Its a branch
-                return RandomNumberGenerator.GetInt32(2) switch
+                return Ib3Random.GetInt32(2) switch
                 {
                     0 => StatementList(IfStatement(
-                        //ParseExpression($"{name} > {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[0].Enum + RandomNumberGenerator.GetInt32(2, 10))}"), // 10 can be changed to any number between 0 - 10
-                        ParseExpression($"{name} > {nodes[0].Enum + RandomNumberGenerator.GetInt32(2, 10)}"),
+                        //ParseExpression($"{name} > {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[0].Enum + Ib3Random.GetInt32(2, 10))}"), // 10 can be changed to any number between 0 - 10
+                        ParseExpression($"{name} > {nodes[0].Enum + Ib3Random.GetInt32(2, 10)}"),
                         nodes[1].@virtual,
                         [],
                         ElseClause(nodes[0].@virtual.NormalizeWhitespace())
                     )),
 
                     1 => StatementList(IfStatement(
-                        //ParseExpression($"{name} < {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[1].Enum - RandomNumberGenerator.GetInt32(2, 10))}"),
-                        ParseExpression($"{name} < {nodes[1].Enum - RandomNumberGenerator.GetInt32(2, 10)}"),
+                        //ParseExpression($"{name} < {OpaquePredicateGenerator.GenerateFastOpaquePredicate(nodes[1].Enum - Ib3Random.GetInt32(2, 10))}"),
+                        ParseExpression($"{name} < {nodes[1].Enum - Ib3Random.GetInt32(2, 10)}"),
                         nodes[0].@virtual,
                         [],
                         ElseClause(nodes[1].@virtual.NormalizeWhitespace())
@@ -50,7 +50,7 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                 var (split1, split2) = (orderedList.Take(orderedList.Count / 2).ToList(),
                     orderedList.Skip(orderedList.Count / 2).ToList());
 
-                return RandomNumberGenerator.GetInt32(2) switch
+                return Ib3Random.GetInt32(2) switch
                 {
                     0 => StatementList(IfStatement(
                         ParseExpression($"{name} <= {split1.Last().Enum}"),
@@ -83,7 +83,7 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                 var elseClause = ifStatement.ElseClause;
                 if (elseifClauses.Count == 0 && elseClause != null)
                 {
-                    if (RandomNumberGenerator.GetInt32(1, 11) <= 5)
+                    if (Ib3Random.GetInt32(1, 11) <= 5)
                     {
                         newStatements = newStatements.AddStatements(ifStatement);
                         continue;
@@ -128,12 +128,12 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                         }
                     }
 
-                    var ifKey = RandomNumberGenerator.GetInt32(5, 10000000);
-                    var elseKey = RandomNumberGenerator.GetInt32(5, 10000000);
+                    var ifKey = Ib3Random.GetInt32(5, 10000000);
+                    var elseKey = Ib3Random.GetInt32(5, 10000000);
             
                     while (elseKey == ifKey)
                     {
-                        elseKey = RandomNumberGenerator.GetInt32(5, 10000000);
+                        elseKey = Ib3Random.GetInt32(5, 10000000);
                     }
                     
                     if (writeAsAssignment)
@@ -191,7 +191,7 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                 }
                 else if (ifStatement.ElseIfClauses.Count > 0 && elseClause == null)
                 {
-                    if (RandomNumberGenerator.GetInt32(1, 11) <= 5)
+                    if (Ib3Random.GetInt32(1, 11) <= 5)
                     {
                         newStatements = newStatements.AddStatements(ifStatement);
                         continue;
@@ -272,14 +272,14 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                         }
                     }
                     
-                    var ifKey = RandomNumberGenerator.GetInt32(5, 10000000);
+                    var ifKey = Ib3Random.GetInt32(5, 10000000);
                     var elseIfKeys = new List<int>();
                     for (var i = 0; i < elseifClauses.Count; i++)
                     {
-                        var key = RandomNumberGenerator.GetInt32(5, 10000000);
+                        var key = Ib3Random.GetInt32(5, 10000000);
                         while (elseIfKeys.Contains(key) || key == ifKey)
                         {
-                            key = RandomNumberGenerator.GetInt32(5, 10000000);
+                            key = Ib3Random.GetInt32(5, 10000000);
                         }
                         elseIfKeys.Add(key);
                     }
@@ -369,7 +369,7 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                 }
                 else if (ifStatement.ElseIfClauses.Count > 0 && elseClause != null)
                 {
-                    if (RandomNumberGenerator.GetInt32(1, 11) <= 4)
+                    if (Ib3Random.GetInt32(1, 11) <= 4)
                     {
                         newStatements = newStatements.AddStatements(ifStatement);
                         continue;
@@ -450,23 +450,23 @@ public class ControlFlowRewriter(bool writeAsAssignment = false) : LuaSyntaxRewr
                         }
                     }
 
-                    var ifKey = RandomNumberGenerator.GetInt32(5, 10000000);
+                    var ifKey = Ib3Random.GetInt32(5, 10000000);
                     var elseIfKeys = new List<int>();
                     for (var i = 0; i < elseifClauses.Count; i++)
                     {
-                        var key = RandomNumberGenerator.GetInt32(5, 10000000);
+                        var key = Ib3Random.GetInt32(5, 10000000);
                         while (elseIfKeys.Contains(key) || key == ifKey)
                         {
-                            key = RandomNumberGenerator.GetInt32(5, 10000000);
+                            key = Ib3Random.GetInt32(5, 10000000);
                         }
 
                         elseIfKeys.Add(key);
                     }
 
-                    var elseKey = RandomNumberGenerator.GetInt32(5, 10000000);
+                    var elseKey = Ib3Random.GetInt32(5, 10000000);
                     while (elseKey == ifKey || elseIfKeys.Contains(elseKey))
                     {
-                        elseKey = RandomNumberGenerator.GetInt32(5, 10000000);
+                        elseKey = Ib3Random.GetInt32(5, 10000000);
                     }
 
                     var elseifConditionKeys = new List<(ExpressionSyntax, int)>();

@@ -108,6 +108,15 @@ internal static class SuperInstructionFuser
                     continue;
                 }
 
+                /* IB3_FUSE_ONLY=<OPCODE> restricts the pass to one leading opcode; it exists so a
+                   misbehaving fusion pattern can be isolated on a real script instead of guessed at. */
+                if (Environment.GetEnvironmentVariable("IB3_FUSE_ONLY") is { Length: > 0 } onlyOpcode &&
+                    !string.Equals(first.Opcode.ToString(), onlyOpcode, StringComparison.OrdinalIgnoreCase))
+                {
+                    index++;
+                    continue;
+                }
+
                 if (!Patterns.TryGetValue(first.Opcode, out var followers) ||
                     Array.IndexOf(followers, second.Opcode) < 0)
                 {
@@ -121,7 +130,7 @@ internal static class SuperInstructionFuser
                     continue;
                 }
 
-                if (RandomNumberGenerator.GetInt32(0, 100) < 35)
+                if (Ib3Random.GetInt32(0, 100) < 35)
                 {
                     index++;
                     continue;
@@ -142,6 +151,11 @@ internal static class SuperInstructionFuser
                 index++;
             }
         }
+
+        /* Removing instructions shifts every absolute jump target after them, and the fused pair now
+           occupies the slot of its first instruction. Both are repaired here, once, instead of leaving
+           stale operands to the serializer. */
+        module.FinalizeJumps();
 
 #if DEBUG
         Console.WriteLine($"[SuperInstructionFuser] fused {fusions} pair(s)");
@@ -179,7 +193,7 @@ internal static class SuperInstructionFuser
     private static Instruction? Fuse(Prototype prototype, Instruction first, Instruction second,
         Dictionary<Opcode, Virtual> instructionVirtualMapping, HashSet<int> existingEnumMapping, List<Virtual> customs)
     {
-        var salt = RandomNumberGenerator.GetInt32(1, 4096);
+        var salt = Ib3Random.GetInt32(1, 4096);
 
         var payload = SuperInstructionTemplates.Pack(first, salt);
         payload.AddRange(SuperInstructionTemplates.Pack(second, salt));
@@ -212,6 +226,15 @@ internal static class SuperInstructionFuser
             Mutated = true
         };
 
+        /* Anyone jumping at the first instruction of the pair now has to jump at the super instruction
+           that replaced it. The second instruction cannot be a jump target (CanFuse rejects it), so
+           this is the complete retarget set. */
+        foreach (var backReference in first.BackReferences)
+        {
+            backReference.JumpReference = fused;
+            fused.BackReferences.Add(backReference);
+        }
+
         instructionVirtualMapping[Opcode.SUPEROP] = virtual_;
         customs.Add(virtual_);
 
@@ -224,7 +247,7 @@ internal static class SuperInstructionFuser
 
         do
         {
-            number = RandomNumberGenerator.GetInt32(0, 250);
+            number = Ib3Random.GetInt32(0, 250);
         } while (existingEnumMapping.Contains(number));
 
         existingEnumMapping.Add(number);

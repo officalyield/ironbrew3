@@ -15,13 +15,14 @@ mean.
 6. AddFakeConstants / StringEncryption  string keys + decoy constants
 7. module.Shuffle / PrepareForLua       constant/prototype order, jump targets, constant indices
 8. MbaObfuscator.Apply                  MBA aux/operand encoding (per-build key)
-9. SuperInstructionFuser.Apply          fusion of frequent pairs into super opcodes
+9. SuperInstructionFuser.Apply          fusion of frequent pairs into super opcodes (+FinalizeJumps)
 10. PolymorphicVm.RotateOpcodeIds       per-build opcode id permutation
 11. Serializer.Serialize                binary module (aux already MBA encoded)
 12. VmMacroTemplates / AntiTamperSuite  dynamic decoder, dispatch hook, security prologue
 13. ScriptParts.Wrapper + shell         classic entry or mutated setmetatable entry
 14. AST rewriters                       ControlFlowFlattener, Modulizer, ControlFlowRewriter, opaque predicates
 15. IdentifierRewriter / minifier       placeholder substitution and name shuffling
+16. AntiTamperSuite / HookDefense       merged as statements (no text round trip) after every rewriter
 ```
 
 Steps 8 and 9 run **after** `PrepareForLua` on purpose: fusion packs operands, and those operands
@@ -121,6 +122,35 @@ host, a startup pass over all of it, and a periodic re-check inside the dispatch
 prepended after the AST rewriters, so no obfuscation pass can rewrite a probe into something that no
 longer checks anything. Roblox-only modules are skipped on hosts without `game`/`Instance`.
 
+### Anti-hook / anti-`loadstring` — `Rebuilding/HookDefense.cs`
+
+The bootstrap's own primitives are the softest target: wrap `loadstring`/`load` and the decrypted chunk
+can be fetched, wrap `pcall`/`xpcall` and the VM's internal errors can be watched, install a `debug`
+hook and the dispatcher can be sampled. `HookDefense` ships a probe that runs in the anti-tamper
+prologue and again from the dispatch loop:
+
+* executor function hooks present (`hookfunction`, `newcclosure`, `replaceclosure`, `getrawmetatable`,
+  `setreadonly`, `checkcaller`, `isexecutorclosure`, `hookmetamethod`, …) → refuse to run,
+* `loadstring`/`load`, when the host has them, must be C closures (`debug.info(fn, "s") == "[C]"`) with
+  no upvalues, and `tostring` must not contradict that,
+* `pcall`, `xpcall`, `getfenv`, `setfenv`, `debug.info`, `coroutine.wrap` must not be Lua closures,
+* `debug.gethook()` must be empty.
+
+Every probe is `pcall`-wrapped and a missing function counts as "not present", so a plain Luau host (no
+`loadstring`) and a normal Roblox client both pass; only a wrapped or instrumented environment fails.
+Verified with `tools/hook_test.sh` (clean host runs, wrapped `loadstring`, `hookfunction` and
+`newcclosure` hosts refuse without printing anything).
+
+### Bytecode transport and bootstrap cost
+
+The serialized image travels as a hex string (a Lua string literal cannot carry bytes above 0x7F —
+they are re-escaped as UTF-8, which changes the byte length), and is decoded through a 256 entry
+lookup table built once. The previous decoder ran a `string_gsub` callback per byte; that dominated
+the bootstrap of every build and, inside a double VM, turned into a second interpreted pass (a 46 KB
+payload took 57 s instead of 0.33 s). The decoder is a single
+`local bytecode = (function() … end)()` statement because the AST flatteners rewrite top-level
+statements and used to split a bare `for` loop across state machine cases.
+
 ### Double VM — `Obfuscation.cs`
 
 `FREE_VERSION_DOUBLE_VM` feeds the generated VM script back through the whole pipeline: second pass
@@ -167,31 +197,55 @@ Environment switches (debugging / CI):
 | `IB3_DUMP_SCRIPT=<path>` | write the generated script before AST rewriting |
 | `IB3_DUMP_IR=<path>` | write the lifted IR |
 | `IB3_DUMP_AT=<path>` | write the anti-tamper prologue |
+| `IB3_DUMP_FINAL_IR=<path>` | write the module exactly as it is serialized |
+| `IB3_DUMP_STREAM=<path>` | write every serialized instruction and its dispatcher id |
+| `IB3_DUMP_ENUMS=<path>` | write the build's opcode → dispatcher id table |
+| `IB3_TRACE=1` | print one line per dispatched instruction (pc + operands) |
+| `IB3_SEED=<n>` | deterministic build: the same seed and input produce the same output |
+| `IB3_NO_FLATTEN=1` / `IB3_NO_CFR=1` / `IB3_NO_OPAQUE=1` | skip one AST rewriter |
+| `IB3_FUSE_ONLY=<OPCODE>` | restrict instruction fusion to one leading opcode |
+| `IB3_AT=all\|modules\|m1\|m2\|m3\|probe` | narrow the anti-tamper suite |
 
 `tools/local_build.sh` compiles `Ironbrew3.Core` and `Ironbrew3.CLI` with Roslyn directly (reference
 assemblies from the SDK pack plus DLLs unpacked from NuGet packages) for environments where
 `dotnet restore` is unavailable.
 
+## Root-caused VM defects (fixed)
+
+Every entry below was reproduced on Luau 0.685 with a fixed `IB3_SEED` and is covered by
+`tests/runtime/` + `tools/luau_test.sh`.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `for i,v in ipairs(t) do … end` → missing argument / wrong value after the loop | `FORGLOOP`'s exit path did `pc = pc + 1` although the loop already advanced `pc`, skipping the next instruction | fall through instead (`Virtuals/Vanilla/FORGLOOP.cs`) |
+| closures lose upvalues → `attempt to index nil with number` | `NEWCLOSURE` read the following `CAPTURE` instructions at run time, but the NOP-removal / dead-code passes deleted them | capture descriptors are lowered into the instruction's aux payload and the `CAPTURE` instructions are removed at build time (`Lifter`, `NEWCLOSURE.cs`) |
+| recursive `local function f` → `attempt to call a nil value` | `DUPCLOSURE` also carries `CAPTURE` descriptors and they were ignored | same lowering on `NEWCLOSURENOUPS` |
+| random failures that move with the layout | instruction fusion ran *after* `PrepareForLua`, so every absolute jump target after a fused pair was off by one; jump back-references pointed at the removed instruction | `Module.FinalizeJumps()` (idempotent) runs after fusion, and fusion retargets back references |
+| fused instructions read the wrong constant | the super opcode prologue unpacked only the low byte of the 16 bit `D` field | unpack `% 65536` and sign-extend |
+| constants off by a build key under Maximum | MBA key was added twice (module pass *and* serializer) | encode once, in the serializer |
+| `attempt to index function with …` from a decoy handler | a pass-created JUMP handler had no enum, so it serialized as id 0 | the opcode → handler map is completed from the reflective handler set before enums are assigned |
+| 57 s startup on a 46 KB payload | the integrity hook hashed the whole image every 4 096 instructions (quadratic) | full hash once at startup, sampled windows afterwards |
+| anti-tamper/hook probes never ran | the prologue was attached by text round trip, the parse failed and the error was swallowed | the prologue is merged as statements and a failure is reported |
+
 ## Known issues
 
-1. **Upstream VM correctness.** The free VM fails on ordinary constructs even with every new pass
-   disabled and on the unmodified upstream commit `6d1140a`:
+1. **Double VM is not default yet.** The second pass virtualises the generated bootstrap (a single
+   prototype of several thousand instructions). With the full hardening set enabled on that pass the
+   produced script still fails on hello-world input (`attempt to index function with number`), and the
+   bootstrap is then also interpreted twice, which costs an order of magnitude in startup time. It is
+   therefore opt-in (`FREE_VERSION_DOUBLE_VM` / `IB3_PRESET=maximum` minus
+   `IB3_DISABLE=DOUBLE_VM`), and the flag is verified working for reduced pass sets only.
 
-   ```
-   local t = {name="ironbrew"}; print(t.name)        -> invalid argument #1 to 'char'
-   for i,v in ipairs({1,2}) do print(v) end         -> invalid argument #4 to 'move'
-   local function mk(n) return function() ... end   -> attempt to index nil with number
-   ```
+2. **AST rewriters remain the least predictable layer.** `ControlFlowFlattener`, `ControlFlowRewriter`,
+   `OpaquePredicateRewriter` and `Modulizer` move statements into functions and state machines. Several
+   long standing VM failures came from that interaction rather than from the VM itself (capture
+   instructions pruned as dead code, `...` reads hoisted into a nested function, numeric `for` headers
+   with a step split across cases). `IB3_NO_CFF=1`, `IB3_NO_FLATTEN=1`, `IB3_NO_CFR=1`,
+   `IB3_NO_OPAQUE=1` and `IB3_DISABLE=MODULIZE` isolate them.
 
-   The same input obfuscates and runs for `print("hi")`, numeric `for`, arithmetic and `..`. The
-   failure moves with the random pass layout, so it is a latent lifter/serializer defect rather than
-   one broken handler. This is the top priority follow-up: it is what keeps the validation suite red
-   and what makes the heavier presets unreliable.
-
-2. **Maximum preset instability.** Because the VM defect is load-bearing, the maximum preset
-   occasionally produces a script whose VM fails at runtime on non-trivial input. Default
-   (Standard) settings were measured at 8/8 successful runs on the smoke corpus, the maximum preset
-   is not stable yet.
-
-3. **Double VM** reliably fails until (1) is fixed: the second pass has to execute a 130 KB VM script,
-   which is far beyond what the current lifter handles. Hence it is off by default.
+3. **Upstream correctness is now covered by tests.** `tests/runtime/*.lua` plus `tools/luau_test.sh`
+   run a corpus of 20 programs (tables, `ipairs`/`pairs`, closures, upvalues, recursion, varargs,
+   metatables, string/table libraries, method calls, error handling, Roblox-shaped `Instance.new`
+   calls, a benchmark loop) through the reference Luau 0.685 interpreter and compare output. Both
+   presets pass 100 % over repeated runs; `tools/seedscan.sh` reproduces a build from a fixed
+   `IB3_SEED` so a failure can be replayed instead of chased.

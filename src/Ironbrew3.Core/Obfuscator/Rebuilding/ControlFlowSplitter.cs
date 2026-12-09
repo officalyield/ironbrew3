@@ -78,7 +78,7 @@ internal static class ControlFlowSplitter
 
         do
         {
-            number = RandomNumberGenerator.GetInt32(0, 250);
+            number = Ib3Random.GetInt32(0, 250);
         } while (existingEnumMapping.Contains(number));
 
         existingEnumMapping.Add(number);
@@ -110,14 +110,14 @@ internal static class ControlFlowSplitter
 
             // Plan cut points first; each cut becomes an opaque jump into the following chunk.
             var cuts = new List<int>();
-            var cursor = block.Start + RandomNumberGenerator.GetInt32(MinChunkLength, MaxChunkLength + 1);
+            var cursor = block.Start + Ib3Random.GetInt32(MinChunkLength, MaxChunkLength + 1);
 
             while (cursor < block.End)
             {
-                if (RandomNumberGenerator.GetInt32(0, 100) < SplitChancePercent)
+                if (Ib3Random.GetInt32(0, 100) < SplitChancePercent)
                     cuts.Add(cursor);
 
-                cursor += RandomNumberGenerator.GetInt32(MinChunkLength, MaxChunkLength + 1);
+                cursor += Ib3Random.GetInt32(MinChunkLength, MaxChunkLength + 1);
             }
 
             for (var c = cuts.Count - 1; c >= 0; c--)
@@ -151,7 +151,7 @@ internal static class ControlFlowSplitter
         {
             Opcode = Opcode.CFO_OPAQUE_TRUE,
             WriteOverride = SoftInstruction.WriteType.AD,
-            A = RandomNumberGenerator.GetInt32(1, 0xFFFF),
+            A = Ib3Random.GetInt32(1, 0xFFFF),
             JumpReference = target,
             Source = prototype,
             Mutated = true,

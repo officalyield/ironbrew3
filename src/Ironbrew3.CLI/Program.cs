@@ -66,8 +66,16 @@ static class Program
         {
             foreach (var rawName in disabled.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
+                /* Accept both the bare feature name ("CFS") and the full enum name ("FREE_VERSION_GENERATES_CFS"),
+                   with or without the FREE_VERSION_ prefix; the GENERATES_ infix is optional. */
                 var name = rawName.StartsWith("FREE_VERSION_", StringComparison.Ordinal) ? rawName : "FREE_VERSION_" + rawName;
-                if (Enum.TryParse<Feature>(name, out var feature))
+                if (!Enum.TryParse<Feature>(name, out var feature))
+                {
+                    var withGenerates = name.Replace("FREE_VERSION_", "FREE_VERSION_GENERATES_");
+                    Enum.TryParse(withGenerates, out feature);
+                }
+
+                if (Enum.IsDefined(feature))
                     FeatureFlag.Set(feature, false);
             }
         }

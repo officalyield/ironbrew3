@@ -27,7 +27,7 @@ internal class IdentifierRewriter : LuaSyntaxRewriter
         int number;
         do
         {
-            number = RandomNumberGenerator.GetInt32(1, ReplaceNames.Count * 2);
+            number = Ib3Random.GetInt32(1, ReplaceNames.Count * 2);
         } while (_randomNumbers.ContainsValue(number));
 
         _randomNumbers.Add(name, number);

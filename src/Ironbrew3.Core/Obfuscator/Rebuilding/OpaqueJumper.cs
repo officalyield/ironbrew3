@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details.
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details.
 using System.Security.Cryptography;
 using Ironbrew3.Core.Compilation.IR;
 using Ironbrew3.Core.Obfuscator.Analysis;
@@ -61,13 +61,13 @@ internal static class OpaqueJumper
         int number;
         do
         {
-            number = RandomNumberGenerator.GetInt32(0, 250);
+            number = Ib3Random.GetInt32(0, 250);
         } while (existingEnumMapping.Contains(number));
         existingEnumMapping.Add(number);
         return number;
     }
 
-    private static int RollKey() => RandomNumberGenerator.GetInt32(1, 250);
+    private static int RollKey() => Ib3Random.GetInt32(1, 250);
 
     private static int InlineDataSlotsAfter(Instruction instruction)
     {
@@ -142,7 +142,7 @@ internal static class OpaqueJumper
 
     private static InsertKind RollInsertKind()
     {
-        var roll = RandomNumberGenerator.GetInt32(0, 100);
+        var roll = Ib3Random.GetInt32(0, 100);
         return roll switch
         {
             <  30 => InsertKind.CfoOpaqueTrue,
@@ -245,8 +245,9 @@ internal static class OpaqueJumper
         module.AllOpcodes.Add(Opcode.CFO_OPAQUE_FALSE);
         module.AllOpcodes.Add(Opcode.JUMP);
         
-        if (!instructionVirtualMapping.ContainsKey(Opcode.JUMP))
-            instructionVirtualMapping[Opcode.JUMP] = new JUMP();
+        /* A JUMP handler must be registered for the opcode before anything is serialized: the builder
+           completes the opcode -> handler mapping (with a properly assigned enum) from its reflective
+           handler set, so no ad-hoc instance is created here. */
 
         var totalInserted = 0;
 
@@ -268,12 +269,12 @@ internal static class OpaqueJumper
 
                 if (safetyMask[i - 1]) continue;
                 if (!CanInsertAt(instructions, i)) continue;
-                if (RandomNumberGenerator.GetInt32(0, 100) >= InsertChancePercent) continue;
+                if (Ib3Random.GetInt32(0, 100) >= InsertChancePercent) continue;
 
                 var target = instructions[i];
 
                 var falseTarget = instructions[
-                    RandomNumberGenerator.GetInt32(0, instructions.Count)];
+                    Ib3Random.GetInt32(0, instructions.Count)];
                 if (ReferenceEquals(falseTarget, target) && instructions.Count > 1)
                     falseTarget = instructions[(instructions.IndexOf(target) + 1) % instructions.Count];
 

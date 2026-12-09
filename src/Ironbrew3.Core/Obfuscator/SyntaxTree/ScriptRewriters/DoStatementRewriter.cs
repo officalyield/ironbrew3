@@ -16,7 +16,7 @@ namespace Ironbrew3.Core.Obfuscator.SyntaxTree.ScriptRewriters;
 internal class DoStatementRewriter : LuaSyntaxRewriter
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static StatementSyntax DoIfy(StatementSyntax node) => node is LocalVariableDeclarationStatementSyntax or LocalFunctionDeclarationStatementSyntax || RandomNumberGenerator.GetInt32(0, 12) != 0 ? node : DoStatement(StatementList(node!));
+    private static StatementSyntax DoIfy(StatementSyntax node) => node is LocalVariableDeclarationStatementSyntax or LocalFunctionDeclarationStatementSyntax || Ib3Random.GetInt32(0, 12) != 0 ? node : DoStatement(StatementList(node!));
 
     public override SyntaxNode? VisitStatementList(StatementListSyntax node)
     {

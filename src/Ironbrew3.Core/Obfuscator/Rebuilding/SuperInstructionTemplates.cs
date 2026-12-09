@@ -65,7 +65,9 @@ internal static class SuperInstructionTemplates
         builder.Append($"local OP_A = auxValues[{offset}] % 256\n");
         builder.Append($"local OP_B = math_floor(auxValues[{offset}] / 256) % 256\n");
         builder.Append($"local OP_C = auxValues[{offset + 1}] % 256\n");
-        builder.Append($"local OP_D = math_floor(auxValues[{offset + 1}] / 256) % 256\n");
+        /* D is a full signed 16 bit field (constant index, prototype index or small literal). Reading
+           only its low byte silently truncated every operand above 255 and every negative literal. */
+        builder.Append($"local OP_D = math_floor(auxValues[{offset + 1}] / 256) % 65536\n");
         builder.Append("if OP_D >= 32768 then\n    OP_D = OP_D - 65536\nend\n");
 
         nextOffset = offset + 2;

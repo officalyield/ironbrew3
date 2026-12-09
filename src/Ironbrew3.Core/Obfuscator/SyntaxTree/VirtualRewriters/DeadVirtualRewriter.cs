@@ -39,26 +39,26 @@ public class DeadVirtualRewriter : LuaSyntaxRewriter
         }
     }
 
-    public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node) => _validIdentifiers[RandomNumberGenerator.GetInt32(_validIdentifiers.Count)];
+    public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node) => _validIdentifiers[Ib3Random.GetInt32(_validIdentifiers.Count)];
 
     public override SyntaxNode? VisitLiteralExpression(LiteralExpressionSyntax node)
     {
         if (node.IsKind(SyntaxKind.StringLiteralExpression))
             return SyntaxFactory.LiteralExpression(SyntaxKind.NilLiteralExpression);
 
-        return RandomNumberGenerator.GetInt32(7) switch
+        return Ib3Random.GetInt32(7) switch
         {
             0 => SyntaxFactory.LiteralExpression(SyntaxKind.TrueLiteralExpression),
             1 => SyntaxFactory.LiteralExpression(SyntaxKind.FalseLiteralExpression),
             2 => SyntaxFactory.LiteralExpression(SyntaxKind.NilLiteralExpression),
-            5 => node.IsKind(SyntaxKind.NumericalLiteralExpression) ? SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal((double)node.Token.Value! + RandomNumberGenerator.GetInt32(0, +256))) : base.VisitLiteralExpression(node),
+            5 => node.IsKind(SyntaxKind.NumericalLiteralExpression) ? SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal((double)node.Token.Value! + Ib3Random.GetInt32(0, +256))) : base.VisitLiteralExpression(node),
             _ => base.VisitLiteralExpression(node)
         };
     }
 
     public override SyntaxNode VisitParenthesizedExpression(ParenthesizedExpressionSyntax node) => Visit(node.Expression);
 
-    public override SyntaxNode? VisitUnaryExpression(UnaryExpressionSyntax node) => RandomNumberGenerator.GetInt32(4) == 2 ? SyntaxFactory.ParenthesizedExpression((ExpressionSyntax)Visit(node.Operand)) : base.VisitUnaryExpression(node);
+    public override SyntaxNode? VisitUnaryExpression(UnaryExpressionSyntax node) => Ib3Random.GetInt32(4) == 2 ? SyntaxFactory.ParenthesizedExpression((ExpressionSyntax)Visit(node.Operand)) : base.VisitUnaryExpression(node);
 
     public override SyntaxNode? VisitElementAccessExpression(ElementAccessExpressionSyntax node)
     {
@@ -66,10 +66,10 @@ public class DeadVirtualRewriter : LuaSyntaxRewriter
         if (node.Parent! is AssignmentStatementSyntax or ExpressionStatementSyntax || node.Parent!.Parent is AssignmentStatementSyntax or ExpressionStatementSyntax)
             return base.VisitElementAccessExpression(node);
         
-        return RandomNumberGenerator.GetInt32(7) switch
+        return Ib3Random.GetInt32(7) switch
         {
             3 => SyntaxFactory.FunctionCallExpression((PrefixExpressionSyntax)Visit(node.Expression), SyntaxFactory.ExpressionListFunctionArgument(SyntaxFactory.SingletonSeparatedList(Visit(node.KeyExpression)))),
-            2 => node.KeyExpression is not IdentifierNameSyntax ? SyntaxFactory.ElementAccessExpression((PrefixExpressionSyntax)Visit(node.Expression), _validIdentifiers[RandomNumberGenerator.GetInt32(_validIdentifiers.Count)])  : base.VisitElementAccessExpression(node),
+            2 => node.KeyExpression is not IdentifierNameSyntax ? SyntaxFactory.ElementAccessExpression((PrefixExpressionSyntax)Visit(node.Expression), _validIdentifiers[Ib3Random.GetInt32(_validIdentifiers.Count)])  : base.VisitElementAccessExpression(node),
             _ => base.VisitElementAccessExpression(node)
         };
     }
@@ -83,7 +83,7 @@ public class DeadVirtualRewriter : LuaSyntaxRewriter
         if (Visit(node.Argument) is not ExpressionListFunctionArgumentSyntax {Expressions.Count: > 0} exprList)
             return base.VisitFunctionCallExpression(node);
 
-        return RandomNumberGenerator.GetInt32(5) == 3
+        return Ib3Random.GetInt32(5) == 3
             ? SyntaxFactory.ElementAccessExpression((PrefixExpressionSyntax)Visit(node.Expression), (ExpressionSyntax)Visit(exprList.Expressions[0]))
             : base.VisitFunctionCallExpression(node);
     }
@@ -91,7 +91,7 @@ public class DeadVirtualRewriter : LuaSyntaxRewriter
     
     public override SyntaxNode? VisitBinaryExpression(BinaryExpressionSyntax node)
     {
-        return RandomNumberGenerator.GetInt32(8) switch
+        return Ib3Random.GetInt32(8) switch
         {
             2 => SyntaxFactory.BinaryExpression(node.Kind(), (ExpressionSyntax)Visit(node.Right), node.OperatorToken, (ExpressionSyntax)Visit(node.Left)),
             3 => Visit(node.Left),
@@ -102,12 +102,12 @@ public class DeadVirtualRewriter : LuaSyntaxRewriter
 
     public override SyntaxNode? VisitAssignmentStatement(AssignmentStatementSyntax node)
     {
-        if (node.EqualsValues.Values.Count == 1 && RandomNumberGenerator.GetInt32(13) == 3)
+        if (node.EqualsValues.Values.Count == 1 && Ib3Random.GetInt32(13) == 3)
         {
             // Todo : Check if _validIdentifiers is actually in the scope...
             return SyntaxFactory.LocalVariableDeclarationStatement(SyntaxFactory.SingletonSeparatedList(
                 SyntaxFactory.LocalDeclarationName(
-                    _validIdentifiers[RandomNumberGenerator.GetInt32(_validIdentifiers.Count)])));
+                    _validIdentifiers[Ib3Random.GetInt32(_validIdentifiers.Count)])));
         }
         
 
@@ -116,10 +116,10 @@ public class DeadVirtualRewriter : LuaSyntaxRewriter
 
     public override SyntaxNode? VisitIfStatement(IfStatementSyntax node)
     {
-        if (node.ElseClause is not null && RandomNumberGenerator.GetInt32(7) == 3)
+        if (node.ElseClause is not null && Ib3Random.GetInt32(7) == 3)
             return SyntaxFactory.IfStatement((ExpressionSyntax)Visit(node.Condition), (StatementListSyntax)Visit(node.Body));
 
-        if (node.ElseIfClauses.Count > 0 && RandomNumberGenerator.GetInt32(7) == 3)
+        if (node.ElseIfClauses.Count > 0 && Ib3Random.GetInt32(7) == 3)
             return SyntaxFactory.IfStatement((ExpressionSyntax)Visit(node.ElseIfClauses[0].Condition), (StatementListSyntax)Visit(node.ElseIfClauses[0].Body));
 
         return base.VisitIfStatement(node);

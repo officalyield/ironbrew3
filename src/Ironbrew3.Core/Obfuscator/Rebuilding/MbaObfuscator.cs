@@ -50,18 +50,14 @@ internal static class MbaObfuscator
 
         var schedule = new MbaSchedule
         {
-            AuxKey = RandomNumberGenerator.GetInt32(1, 0x7FFFFF),
-            StringKey = RandomNumberGenerator.GetInt32(1, 0xFFFF)
+            AuxKey = Ib3Random.GetInt32(1, 0x7FFFFF),
+            StringKey = Ib3Random.GetInt32(1, 0xFFFF)
         };
 
-        foreach (var prototype in module.Prototypes)
-        {
-            if (prototype.Instructions is null) continue;
-
-            foreach (var instruction in prototype.Instructions)
-                SetAux(schedule, instruction.AuxValues);
-        }
-
+        /* The encoding itself happens exactly once, in <see cref="Serializer.Serialize"/>: that is the
+           single point every aux word (including the payload of a super instruction, which is created
+           after this method runs) passes through. Encoding here as well would add the key twice and the
+           deserializer's single subtraction would leave every constant index off by K. */
         return schedule;
     }
 

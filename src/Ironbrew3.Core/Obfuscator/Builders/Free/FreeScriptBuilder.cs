@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +15,7 @@ using Ironbrew3.Core.Obfuscator.SyntaxTree.VirtualRewriters;
 using Loretta.CodeAnalysis;
 using Loretta.CodeAnalysis.Lua;
 using Loretta.CodeAnalysis.Lua.Experimental;
+using Loretta.CodeAnalysis.Lua.Syntax;
 using InstructionPrinter = Ironbrew3.Core.Obfuscator.IR.InstructionPrinter;
 
 namespace Ironbrew3.Core.Obfuscator.Builders.Free;
@@ -34,6 +35,16 @@ namespace Ironbrew3.Core.Obfuscator.Builders.Free;
 
 internal class FreeScriptBuilder : ScriptBuilder
 {
+    /// <summary>
+    /// Text substitutions that must be applied to the *minified* script.
+    ///
+    /// The byte image is a table of ~40k numbers: every AST rewriter (number obfuscation, opaque
+    /// predicates, flattening) would either blow it up or wrap it, and a Lua string literal cannot carry
+    /// bytes above 0x7F (Loretta rewrites them as UTF-8 <c>\u{...}</c> escapes, which changes the byte
+    /// length). Substituting the table after minification keeps it cheap, exact and untouched.
+    /// </summary>
+    public static readonly Dictionary<string, string> PostReplacements = new();
+
     private static readonly Encoding LuaEncoding = Encoding.GetEncoding(28591);
     
     private static readonly Dictionary<Deserializer, string> DeserializerMapping = new()
@@ -88,7 +99,7 @@ internal class FreeScriptBuilder : ScriptBuilder
         int number;
         do
         {
-            number = RandomNumberGenerator.GetInt32(1, 50);
+            number = Ib3Random.GetInt32(1, 50);
         } while (_existingConstantEnum.Contains(number));
 
         _existingConstantEnum.Add(number);
@@ -102,7 +113,7 @@ internal class FreeScriptBuilder : ScriptBuilder
 
         do
         {
-            number = RandomNumberGenerator.GetInt32(0, length + _existingEnumMapping.Count);
+            number = Ib3Random.GetInt32(0, length + _existingEnumMapping.Count);
         } while (_existingEnumMapping.Contains(number));
 
 #if DEBUG
@@ -222,12 +233,12 @@ internal class FreeScriptBuilder : ScriptBuilder
             );
 
 
-        for (var i = 0; i < RandomNumberGenerator.GetInt32(topKeys.Count / 2,  topKeys.Count); i++)
+        for (var i = 0; i < Ib3Random.GetInt32(topKeys.Count / 2,  topKeys.Count); i++)
         {
             if (i >= topKeys.Count)
                 break;
             
-            var indice = RandomNumberGenerator.GetInt32(topKeys.Count);
+            var indice = Ib3Random.GetInt32(topKeys.Count);
             var key = topKeys[indice];
             var removed = ScriptParts.TopParts[key];
             topKeys.RemoveAt(indice);
@@ -292,7 +303,7 @@ internal class FreeScriptBuilder : ScriptBuilder
                 .ToFullString());
         constantDeserializerV.Clear();
         
-        var arePrototypesDeseralizedFirst = RandomNumberGenerator.GetInt32(2) == 1;
+        var arePrototypesDeseralizedFirst = Ib3Random.GetInt32(2) == 1;
 
         if (arePrototypesDeseralizedFirst)
         {
@@ -305,7 +316,7 @@ internal class FreeScriptBuilder : ScriptBuilder
             script += ScriptParts.PrototypeDeserializer;
         }
         
-        var readIntegerIsFirst = RandomNumberGenerator.GetInt32(2) == 1;
+        var readIntegerIsFirst = Ib3Random.GetInt32(2) == 1;
         script = script.Replace("READER0", readIntegerIsFirst ? ScriptParts.ReadInteger : ScriptParts.ReadUnsignedInteger);
         script = script.Replace("READER1", readIntegerIsFirst ? ScriptParts.ReadUnsignedInteger : ScriptParts.ReadInteger);
 
@@ -321,7 +332,7 @@ internal class FreeScriptBuilder : ScriptBuilder
             script = script.Replace("DECL" + i, deserializeDeclarations[i]);
         }
         
-        var stringsListIsFirst = RandomNumberGenerator.GetInt32(2) == 1;
+        var stringsListIsFirst = Ib3Random.GetInt32(2) == 1;
         script = script.Replace("MODULE0", stringsListIsFirst ? ScriptParts.ModuleStringList : ScriptParts.ModulePrototypeList);
         script = script.Replace("MODULE1", stringsListIsFirst ? ScriptParts.ModulePrototypeList : ScriptParts.ModuleStringList);
         
@@ -350,7 +361,7 @@ internal class FreeScriptBuilder : ScriptBuilder
             script = script.Replace("REGISTERREAD" + i, RegisterDeserializerMapping[deserializerRegisterSets[i]]);
         }
 
-        var instructionsAreFirst = RandomNumberGenerator.GetInt32(2) == 1;
+        var instructionsAreFirst = Ib3Random.GetInt32(2) == 1;
         script = script.Replace("PROTOTYPEINDEX1", instructionsAreFirst ? "INSTRUCTIONS_INDEX" : "PROTOTYPES_INDEX");
         script = script.Replace("PROTOTYPEINDEX2", instructionsAreFirst ? "PROTOTYPES_INDEX" : "INSTRUCTIONS_INDEX");
         
@@ -375,6 +386,17 @@ internal class FreeScriptBuilder : ScriptBuilder
             ScriptParts.DeclareEnv,
             ScriptParts.DeclareVState // for state-machine CFO; harmless when CFO is off
         };
+
+        /* The dispatch loop's integrity counter needs its declaration in the same scope. */
+        if (vmPlan.IntegrityChecks)
+            wrapperDeclarations[0] += VmMacroTemplates.IntegrityDeclarations;
+
+        /* Same for the anti-tamper re-check counter. */
+        if (vmPlan.AntiTamper)
+        {
+            wrapperDeclarations[0] += AntiTamperSuite.Declarations;
+            wrapperDeclarations[0] += HookDefense.Declarations;
+        }
         
         wrapperDeclarations.ShuffleList();
 
@@ -387,6 +409,23 @@ internal class FreeScriptBuilder : ScriptBuilder
         
         
         /* Binary tree generation */
+
+        /* Passes that run after the mapping was seeded (CFO, fusion, ...) may introduce an opcode
+           whose handler has no entry yet — for example a plain JUMP created by the opaque jumper in a
+           prototype that never had one. Without an entry the serializer falls back to enum 0, which in
+           the dispatcher belongs to some unrelated handler, so the instruction executes the wrong
+           body. Complete the mapping from the reflective handler set before any enum is assigned. */
+        foreach (var opcode in module.AllOpcodes.ToList())
+        {
+            /* Keep an entry only if it is the reflective handler instance that also gets an enum below;
+               an ad-hoc instance would serialize as enum 0 and dispatch into a decoy body. */
+            if (_instructionVirtualMapping.TryGetValue(opcode, out var existing) && allVirtuals.Contains(existing))
+                continue;
+
+            var handler = allVirtuals.FirstOrDefault(v => v.GetOpcode() == opcode);
+            if (handler is not null)
+                _instructionVirtualMapping[opcode] = handler;
+        }
         //var allVirtuals = typeof(Virtual).Assembly.GetTypes().Where(v => v.IsSubclassOf(typeof(Virtual))).Select(Activator.CreateInstance).Cast<Virtual>().ToList();
         var virtuals = new List<Virtual>();
         var deadVirtualSlots = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS) ? 25 : 0;
@@ -411,7 +450,7 @@ internal class FreeScriptBuilder : ScriptBuilder
             if (@virtual.GetOpcode() is Opcode.FORGPREP || @virtual.GetOpcode() is Opcode.SUPEROP || @virtual.GetOpcode() is Opcode.POLYMORPHIC || @virtual.GetOpcode() == Opcode.CUSTOM)
                 continue;
 
-            if (deadVirtualSlots == 0 || RandomNumberGenerator.GetInt32(10) != 2) continue;
+            if (deadVirtualSlots == 0 || Ib3Random.GetInt32(10) != 2) continue;
             
             deadVirtualSlots -= 1;
                 
@@ -437,7 +476,7 @@ internal class FreeScriptBuilder : ScriptBuilder
                     
                     do
                     {
-                        deadVirtual = allVirtuals[RandomNumberGenerator.GetInt32(allVirtuals.Count)];
+                        deadVirtual = allVirtuals[Ib3Random.GetInt32(allVirtuals.Count)];
                     } while (deadVirtual.GetOpcode() is Opcode.FORGPREP || deadVirtual.GetOpcode() is Opcode.POLYMORPHIC || deadVirtual.GetOpcode() is Opcode.SUPEROP || deadVirtual.GetOpcode() is Opcode.CUSTOM || module.AllOpcodes.Contains(deadVirtual.GetOpcode()));
 
                     deadVirtual = (Virtual) deadVirtual.Clone();
@@ -455,19 +494,24 @@ internal class FreeScriptBuilder : ScriptBuilder
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_VMP))
             PolymorphicVm.RotateOpcodeIds(module, virtuals, _existingEnumMapping);
 
+        /* IB3_DUMP_ENUMS=<path> writes the build's opcode -> dispatcher id table. Without it a
+           runtime trace shows only numbers and every opcode has to be guessed. */
+        if (Environment.GetEnvironmentVariable("IB3_DUMP_ENUMS") is { Length: > 0 } enumsPath)
+        {
+            var lines = virtuals
+                .OrderBy(v => v.Enum)
+                .Select(v => $"{v.GetOpcode()} {v.Enum} {(v.OverrideRewriter is null ? "live" : "decoy")}");
+            File.WriteAllLines(enumsPath, lines);
+        }
+
         /* Serialising */
+        if (Environment.GetEnvironmentVariable("IB3_DUMP_FINAL_IR") is { Length: > 0 } finalIrPath)
+            File.WriteAllText(finalIrPath, module.ToString());
+
         var serialized = Serializer.Serialize(module, arePrototypesDeseralizedFirst, constantEnumMapping, deserializerOperations, deserializerRegisterSets, _instructionVirtualMapping, mbaSchedule);
         
         
         
-#if DEBUG
-
-        Console.WriteLine(InstructionPrinter.Print(module));
-        var debugScript = script.Replace("BINARY_TREE", DebugBinarySearchTreeBuilder.GenerateTree(virtuals).NormalizeWhitespace().ToFullString());
-        var debugNode = new IdentifierRewriter(serialized, module.EntryPoint).Visit(new ScriptWrapper(wrappedParameters).Visit(SyntaxFactory.ParseCompilationUnit(debugScript)));
-        var path = Directory.Exists("Tests") ? "Tests" : "tests";
-        File.WriteAllText(path + "/debug.lua", debugNode.NormalizeWhitespace().ToFullString());
-#endif
         
         
         /* Aux decoding depends on the MBA schedule; the deserializer template is already in place. */
@@ -475,20 +519,58 @@ internal class FreeScriptBuilder : ScriptBuilder
             ? MbaRewriter.AuxDecodeExpression(mbaSchedule.AuxKey)
             : MbaRewriter.InlineAuxDecodeExpression);
 
+        /* The serialized image is carried as a table of byte values and rebuilt in 64 byte chunks: the
+           old hex string needed one interpreted string_gsub callback per byte at startup, which
+           dominated the bootstrap and became quadratic inside a double VM. */
         script = script.Replace("DECODER_BLOCK", vmPlan.DynamicKeys
-            ? VmMacroTemplates.DynamicDecoder(vmPlan.KeySchedule)
-            : ScriptParts.Decoder);
+            ? VmMacroTemplates.DynamicByteDecoder(vmPlan.KeySchedule)
+            : VmMacroTemplates.ByteDecoder());
+
+        /* Checksum the decoded image, not the ciphered one: the runtime guard hashes the bytes it
+           decodes out of the string, and re-keying (below) changes the hex the script carries. */
+        var integrityHex = serialized;
+        var integrityChecksum = PolymorphicVm.ChecksumBytes(serialized);
+        var integrityChecksumLength = serialized.Length / 2;
 
         if (vmPlan.DynamicKeys)
             serialized = PolymorphicVm.RekeyHex(serialized, vmPlan.KeySchedule);
 
+
+        /* The image placeholder in the template is substituted textually: a table literal is not a
+           string literal, so the identifier rewriter must not see it. */
+        var bytecodeString = serialized;
+
+#if DEBUG
+
+        Console.WriteLine(InstructionPrinter.Print(module));
+        var debugScript = script.Replace("BINARY_TREE", DebugBinarySearchTreeBuilder.GenerateTree(virtuals).NormalizeWhitespace().ToFullString());
+        var debugNode = new IdentifierRewriter(bytecodeString, module.EntryPoint).Visit(new ScriptWrapper(wrappedParameters).Visit(SyntaxFactory.ParseCompilationUnit(debugScript)));
+        var path = Directory.Exists("Tests") ? "Tests" : "tests";
+        File.WriteAllText(path + "/debug.lua", debugNode.NormalizeWhitespace().ToFullString());
+#endif
+
         var dispatchHook = new System.Text.StringBuilder();
 
         if (vmPlan.AntiTamper)
+        {
             dispatchHook.Append(AntiTamperSuite.DispatchHook(4096));
+            dispatchHook.Append(HookDefense.DispatchHook(16384));
+        }
 
         if (vmPlan.IntegrityChecks)
-            dispatchHook.Append(VmMacroTemplates.IntegrityHook(PolymorphicVm.Checksum(serialized)));
+        {
+            /* Sample windows for the periodic check: evenly spaced, each 8 bytes, clamped inside the
+               decoded image so string_byte never reads past the end. */
+            var decodedLength = integrityChecksumLength;
+            var sampleCount = Math.Clamp(decodedLength / 512, 4, 16);
+            var samples = new int[sampleCount];
+            for (var i = 0; i < sampleCount; i++)
+                samples[i] = Math.Clamp(1 + (i * (decodedLength - 8)) / Math.Max(1, sampleCount), 1, Math.Max(1, decodedLength - 7));
+
+            var sampleSum = PolymorphicVm.SampleChecksum(integrityHex, samples, 8);
+            dispatchHook.Append(VmMacroTemplates.IntegritySampleTable(samples));
+            dispatchHook.Append(VmMacroTemplates.IntegrityHook(integrityChecksum, decodedLength, samples, sampleSum));
+        }
 
         script = script.Replace("INTEGRITY_HOOK", dispatchHook.ToString());
 
@@ -496,6 +578,12 @@ internal class FreeScriptBuilder : ScriptBuilder
         script = script.Replace("WRAPPERENTRY", vmPlan.Shell
             ? VmMacroTemplates.OuterShell(entryExpression)
             : VmMacroTemplates.PlainEntry(entryExpression));
+
+        /* IB3_TRACE=1 prints one line per dispatched instruction (pc + decoded operands).
+           It exists so a VM misbehaviour can be followed instruction by instruction. */
+        script = script.Replace("TRACE_HOOK", Environment.GetEnvironmentVariable("IB3_TRACE") is { Length: > 0 }
+            ? "output('IB3TRACE', pc, enum, OP_A, OP_B, OP_C, OP_D)"
+            : "");
 
         script = script.Replace("BINARY_TREE", PolymorphicVm.BuildDispatcher(virtuals, vmPlan));
         if (Environment.GetEnvironmentVariable("IB3_DUMP_SCRIPT") is { Length: > 0 } scriptPath)
@@ -511,45 +599,62 @@ internal class FreeScriptBuilder : ScriptBuilder
            It exists so a failing handler can be told apart from a failing AST rewriter. */
         var skipAstRewriters = Environment.GetEnvironmentVariable("IB3_NO_CFF") == "1";
 
-        var flattenedNode = skipAstRewriters
+        /* Per-pass kill switches. They exist so a failing pass can be isolated: the aggregate
+           IB3_NO_CFF switch can only prove "one of the AST rewriters did it". */
+        var skipFlattener = skipAstRewriters || Environment.GetEnvironmentVariable("IB3_NO_FLATTEN") == "1";
+        var skipFlowRewriter = skipAstRewriters || Environment.GetEnvironmentVariable("IB3_NO_CFR") == "1";
+        var skipOpaque = skipAstRewriters || Environment.GetEnvironmentVariable("IB3_NO_OPAQUE") == "1";
+
+        var flattenedNode = skipFlattener
             ? parsed
             : new ControlFlowFlattener().Visit(parsed).NormalizeWhitespace();
         if (!skipAstRewriters && FeatureFlag.IsEnabled(Feature.FREE_VERSION_MODULIZE))
             flattenedNode = new Modulizer().Visit(flattenedNode).NormalizeWhitespace();
         
         
-        //for (var i = 0; i <= RandomNumberGenerator.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
+        //for (var i = 0; i <= Ib3Random.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
         //    modulizedNode = new OpaquePredicateRewriter().Visit(modulizedNode).NormalizeWhitespace();
         
         if (!skipAstRewriters)
         {
-            for (var i = 0; i <= RandomNumberGenerator.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
-                flattenedNode = new ControlFlowRewriter(false).Visit(flattenedNode).NormalizeWhitespace();
+            if (!skipFlowRewriter)
+            {
+                for (var i = 0; i <= Ib3Random.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
+                    flattenedNode = new ControlFlowRewriter(false).Visit(flattenedNode).NormalizeWhitespace();
+            }
 
-            flattenedNode = new OpaquePredicateRewriter().Visit(flattenedNode).NormalizeWhitespace();
+            if (!skipOpaque)
+                flattenedNode = new OpaquePredicateRewriter().Visit(flattenedNode).NormalizeWhitespace();
         }
         //flattenedNode = new RandomRewriter().Visit(flattenedNode);
         // Finalize
         
         var wrapped = new ScriptWrapper(wrappedParameters).Visit(flattenedNode);
-        var node = new IdentifierRewriter(serialized, module.EntryPoint).Visit(wrapped);
+        var node = new IdentifierRewriter(bytecodeString, module.EntryPoint).Visit(wrapped);
         var finalized = new DoStatementRewriter().Visit(node);
 
         if (vmPlan.AntiTamper)
         {
-            try
-            {
-                /* The anti-tamper suite is prepended after every AST rewriter has run, so the probes
-                   are shipped exactly as written and cost no rewriting time. */
-                var withPrologue = AntiTamperSuite.Build() + "\n" + finalized.ToFullString();
-                var reparsed = LuaSyntaxTree.ParseText(withPrologue, new LuaParseOptions(LuaSyntaxOptions.Luau));
+            /* The anti-tamper suite is prepended after every AST rewriter has run, so the probes are
+               shipped exactly as written and cost no rewriting time.
 
-                if (!reparsed.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
-                    finalized = reparsed.GetRoot();
-            }
-            catch (Exception)
+               It is merged as statements, not as text: the text round trip through the parser used to
+               fail on the generated body ("function calls are the only expressions that can be used as
+               statements") and the whole prologue — hook defense included — was dropped silently. */
+            var prologue = LuaSyntaxTree.ParseText(AntiTamperSuite.Build(), new LuaParseOptions(LuaSyntaxOptions.Luau));
+
+            if (prologue.GetDiagnostics().All(d => d.Severity != DiagnosticSeverity.Error) &&
+                finalized is CompilationUnitSyntax prologueBody)
             {
-                /* Never fail a build because the prologue could not be attached. */
+                var prologueRoot = (CompilationUnitSyntax)prologue.GetRoot();
+                var statements = prologueBody.Statements.Statements
+                    .InsertRange(0, prologueRoot.Statements.Statements);
+
+                finalized = prologueBody.Update(prologueBody.Statements.Update(statements), prologueBody.EndOfFileToken);
+            }
+            else if (Environment.GetEnvironmentVariable("IB3_DUMP_AT") is { Length: > 0 })
+            {
+                Console.Error.WriteLine("[AntiTamper] prologue has syntax errors, not attached");
             }
         }
         
