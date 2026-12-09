@@ -114,6 +114,28 @@ body, so the fused instructions disappear from the instruction stream entirely.
   The anti-tamper prologue is merged into the body immediately before the carrier return, so it lives
   inside the same closure and the chunk still starts with `return setmetatable`.
 
+### Output surface — what a reader actually sees
+
+Four passes exist only to stop the file from *reading* like a description of itself:
+
+* **host API tail** (`ScriptWrapper.BuildArguments`) — the entry closure used to be called with
+  `getfenv, math.cos, string.char, print, coroutine.yield, bit32 or bit, ...` in plain text, which
+  named every library function the VM depends on. Each argument that resolves to a global is now
+  fetched at run time by an inline resolver (`_G`/`getfenv` + a byte-escaped name), so the call site
+  carries only numbers and escape sequences. Fallbacks (`table.create or function ...`) keep their
+  closure but the name half is hidden as well.
+* **prologue strings** (`StringLiteralEscaper`) — the anti-tamper prologue is attached *after* the
+  string encryption pass, so its literals shipped verbatim: probe names, host API names, reference
+  brand markers. Every string literal in it is now emitted as decimal byte escapes
+  (`"Luraph"` -> `"\76\117\114\97\112\104"`), so no readable word survives. Instance names used
+  by the probes are per-build random strings.
+* **numeric notation** (`NumericStyleRewriter`) — integer literals are rendered as `0x..` / `0b..` with
+  Luau digit separators. Bit-identical; only the notation changes, and long data tables are left alone
+  so the byte image does not grow.
+* **identifier length** — the minifier already produces the shortest legal names per scope. Long
+  look-alike names (`lIl1Il1l`) were considered and rejected: an AST renamer rewrites them in a
+  fraction of a second, so they cost bytes and buy nothing.
+
 ### Anti-tamper — `Rebuilding/AntiTamperSuite.cs`, `Rebuilding/AntiTamperTemplates.cs`
 
 The three reference modules are embedded verbatim (nothing stripped):
@@ -179,6 +201,13 @@ gets its own keys, opcode permutation, dispatcher split, CFS/CFF, MBA, anti-tamp
 the bootstrap produced by the first pass is itself virtualised. Guarded by a 2.5 MB input cap.
 **On by default** (`IB3_DISABLE=DOUBLE_VM` turns it off; the `Standard` preset also turns it off).
 
+The **inner** layer is built without the anti-tamper prologue. Its probes run inside the outer VM,
+where `getfenv`/`setfenv`, metatable locking and `debug.info` are emulated: a clean host then fails a
+probe and the guest poisons itself *silently* (this was the real cause of "double VM builds a script
+that prints nothing"). The outermost layer carries the probes, which is where they protect the whole
+chunk. If no second layer is produced at all (size cap or a failed pass) the build is redone with the
+prologue, so the fallback is never the weaker build.
+
 Three passes are deliberately skipped on the **second** pass because the input there is a generated
 bootstrap — one prototype of several thousand instructions — rather than user code:
 
@@ -223,6 +252,10 @@ Environment switches (debugging / CI):
 | --- | --- |
 | `IB3_PRESET=maximum` | apply the maximum preset |
 | `IB3_DISABLE=CFS,VMP,...` | turn individual flags off after the preset |
+| `IB3_ENABLE=CFS,VMP,...` | turn individual flags on after the preset (the mirror of `IB3_DISABLE`) |
+| `IB3_JUMP_DEBUG=1` | report (after each pass) any dispatch slot whose target was removed |
+| `IB3_VMP_DEBUG=1` | print the handler count and any duplicate dispatcher id |
+| `IB3_DOUBLEVM_DEBUG=1` | print the stack trace when the second pass fails |
 | `IB3_PLAIN=1` | disable super operators, polymorphics, dead virtuals, modulize |
 | `IB3_NO_CFF=1` | skip the AST level rewriters |
 | `IB3_NO_STR=1` | disable string XOR/wrapping |
@@ -262,21 +295,27 @@ Every entry below was reproduced on Luau 0.685 with a fixed `IB3_SEED` and is co
 | 57 s startup on a 46 KB payload | the integrity hook hashed the whole image every 4 096 instructions (quadratic) | full hash once at startup, sampled windows afterwards |
 | anti-tamper/hook probes never ran | the prologue was attached by text round trip, the parse failed and the error was swallowed | the prologue is merged as statements and a failure is reported |
 | Double VM failed on hello world, error moved with the seed (`attempt to index function with number`, `arithmetic on nil/mod`) | opcode ids were rotated with a hard-coded `% 250`, but the re-lifted bootstrap has 280–380 handlers: 30+ distinct handlers collapsed onto the same dispatcher id. Separately, several enum allocators drew from `[0,250)` and span forever once that set filled, and the legacy `SUPEROPERATORS` pass (active on the 2nd pass because fusion is skipped) emitted malformed `SUPEROP` operands | `Ib3Random.EnumSpace = 4096` shared by every enum allocator and the VMP rotation (ids are 4-byte ints; a wider space is a true permutation); decoy gap filling bounded to small gaps so compile time stays flat; the 2nd pass skips fusion, legacy super operators and the integrity hook (see Double VM above) |
+| every build poisoned itself once it dispatched 16384 instructions; long scripts printed nothing | the dispatch loop's anti-hook re-check called `ib_hook_defense`, a local of the *prologue* scope. From inside `wrapClosure`'s dispatcher it resolved a nil global, `pcall(nil)` returns false, the poison flag went up and the dispatcher returned nothing | the re-check is a compact global-only probe now (`HookDefense.DispatchHook`); the full probe stays in the prologue |
+| `ArgumentOutOfRangeException` while re-lifting the bootstrap (double VM fell back to one pass) | `DUPTABLE` folds into `NEWTABLE` and **removes its constant** from `ConstantList`, which shifts every later index; `Rebuilder` then re-indexed with the stale `B`/`C`/`D` operand. `SUBRK`/`DIVRK` were also missing from `UpdateReferences` | `Rebuilder` resolves constants through `ConstantReference`/`ConstantImports` (the live object) with the numeric operand only as fallback, and `UpdateReferences` rewrites `SUBRK`/`DIVRK` |
+| `CFO_DISPATCH aux[k]: dangling jump target` (build aborts) | decoy dispatch slots were filled with arbitrary instructions, including another block's terminator; flattening that block overwrites it in place, so the slot pointed at an instruction that no longer existed | block terminators are never decoys (`StateMachineCFO`), and NOP removal keeps aux-referenced targets (`CffOptimizer`) |
+| a cosmetic pass could abort the whole build | `Modulizer` re-parses its own output and threw on rare shapes (the carrier return lost a table-field key) | the call is guarded: a failure keeps the pre-Modulizer tree and warns on stderr |
 | silent jump corruption could serialize as `D = 0` | `FinalizeJumps()` computed `IndexOf(ref) + 1` and a missing reference silently became 0 | `ValidateJumps()` runs at the end of every `FinalizeJumps()`, checks existence/bounds of every direct jump, `CFO_JUMP_XOR` and `CFO_DISPATCH` aux target, and throws a build-time diagnostic (`IB3_NO_JUMP_CHECK=1` downgrades to a warning) |
 
 ## Known issues
 
-1. **Double VM falls back to the single pass when the second pass cannot lift the input.** The entry
-   shell is one deeply nested expression with vararg closures; on some generated bootstraps the Luau
-   lifter raises `ArgumentOutOfRangeException` while re-lifting it, and `Obfuscation.cs` now catches
-   that and keeps the first pass build (fully hardened, just without the VM-inside-a-VM layer) instead
-   of failing the build. The fallback prints one line to stderr (`[DoubleVM] second pass failed`).
+1. **Double VM builds and runs; a residual layout-dependent mis-dispatch is still open.** The
+   `ArgumentOutOfRangeException` that used to force the single-pass fallback is fixed (stale constant
+   index after `DUPTABLE`), the decoy/NOP dangling jump targets are fixed, and the inner layer no
+   longer poisons itself inside the outer VM. Over a sweep of 10 seeds a `print("Hi, LUA!")` build ran
+   correctly every time; before these fixes no double-VM build ever produced output. A build can still
+   fall back to the single pass when the second pass throws or returns nothing — the fallback is
+   rebuilt *with* the anti-tamper prologue and prints one line to stderr (`[DoubleVM] second pass
+   failed`). `IB3_DOUBLEVM_DEBUG=1` prints the stack trace.
 
-2. **Double VM is on by default and verified.** The two defects that made it fail on hello world —
-   the 250-handler id collision and the legacy super-operator pass on the re-lifted bootstrap — are
-   fixed (see the root-cause table). The second pass keeps VMP, dynamic keys, CFS/CFF, MBA, anti-tamper
+2. **Double VM is on by default.** The second pass keeps VMP, dynamic keys, CFS/CFF, MBA, dead virtuals
    and the mutated shell; it skips fusion, legacy super operators and integrity checks as described
-   above. `IB3_DISABLE=DOUBLE_VM` (or the `Standard` preset) still gives a single-VM build.
+   above, and the inner layer drops the anti-tamper prologue (the outer layer carries it).
+   `IB3_DISABLE=DOUBLE_VM` (or the `Standard` preset) still gives a single-VM build.
 
 3. **AST rewriters remain the least predictable layer.** `ControlFlowFlattener`, `ControlFlowRewriter`,
    `OpaquePredicateRewriter` and `Modulizer` move statements into functions and state machines. Several

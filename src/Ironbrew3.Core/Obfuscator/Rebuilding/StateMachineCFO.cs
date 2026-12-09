@@ -227,6 +227,13 @@ internal static class StateMachineCFO
             var blocks = FindBlocks(insts);
             var protoFlattens = 0;
 
+            /* A flat block ends by replacing its terminator with the dispatch instruction. A decoy slot
+               that pointed at some other block's terminator therefore lost its instruction as soon as
+               that block was flattened (it is overwritten in place), leaving a dangling aux target.
+               Terminators are never decoys. */
+            var blockTerminators = new HashSet<Instruction>(ReferenceEqualityComparer.Instance);
+            foreach (var b in blocks) blockTerminators.Add(b.Terminator);
+
             for (var bi = blocks.Count - 1; bi >= 0; bi--)
             {
                 if (protoFlattens >= MaxFlattensPerProto) break;
@@ -237,7 +244,7 @@ internal static class StateMachineCFO
 
                 if (Ib3Random.GetInt32(0, 100) >= FlattenChancePercent) continue;
 
-                if (TryFlatten(prototype, insts, block, instructionVirtualMapping, existingEnumMapping, customs))
+                if (TryFlatten(prototype, insts, block, blockTerminators, instructionVirtualMapping, existingEnumMapping, customs))
                 {
                     protoFlattens++;
                     totalFlattens++;
@@ -250,7 +257,7 @@ internal static class StateMachineCFO
 #endif
     }
 
-    private static bool TryFlatten(Prototype proto, List<Instruction> insts, Block block, Dictionary<Opcode, Virtual> instructionVirtualMapping, HashSet<int> enumMap, List<Virtual> customs) {
+    private static bool TryFlatten(Prototype proto, List<Instruction> insts, Block block, HashSet<Instruction> blockTerminators, Dictionary<Opcode, Virtual> instructionVirtualMapping, HashSet<int> enumMap, List<Virtual> customs) {
         var jumpInst = block.Terminator;
         if (jumpInst.JumpReference is not { } realTarget) return false;
 
@@ -297,6 +304,8 @@ internal static class StateMachineCFO
             if (ReferenceEquals(ci, realTarget)) continue;
             if (ForbiddenInsideBlock.Contains(ci.Opcode)) continue;
             if (ci.Opcode == Opcode.NOP) continue;
+            /* Never a block terminator: flattening that block overwrites it in place. */
+            if (blockTerminators.Contains(ci)) continue;
             bogusPool.Add(ci);
         }
 

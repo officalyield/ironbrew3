@@ -1,4 +1,4 @@
-// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using System.Text;
 using System.Runtime.CompilerServices;
 
@@ -24,6 +24,7 @@ internal static class Rebuilder
         int GetOrEmitConstant(Constant original)
         {
             var data = original.GetObject();
+            Context = $"constant {original}";
 
             switch (data)
             {
@@ -49,6 +50,7 @@ internal static class Rebuilder
                 }
                 case StringRef stringref:
                 {
+                    Context = $"stringref {stringref.Ref} of {sourceModule.StringList.Count}";
                     var @string = sourceModule.StringList[stringref.Ref - 1];
                     if (module.ConstantsMap.TryGetValue(@string, out var loc))
                         return loc;
@@ -88,6 +90,14 @@ internal static class Rebuilder
             }
         }
 
+        /* The lifter can drop a constant (DUPTABLE folds into NEWTABLE and removes its table
+           constant), which shifts every later index in ConstantList. The live object each instruction
+           resolved in BuildReferences (ConstantReference / ConstantImports) is authoritative; the
+           numeric index is only a fallback for instructions that never got one. Re-indexing by the
+           stale B/C/D field was what threw ArgumentOutOfRangeException on the second (double VM)
+           pass. */
+        Constant Resolve(Constant? reference, Func<Constant> fallback) => reference ?? fallback();
+
         var newInstructions = prototype.Instructions;
 
         for (var i = 0; i < sourcePrototype.InstructionList.Count; i++)
@@ -101,7 +111,12 @@ internal static class Rebuilder
             var source = sourcePrototype.InstructionList[index];
             if (source.JumpReference is { } instruction)
             {
-                var reference = newInstructions[sourcePrototype.InstructionList.IndexOf(instruction)];
+                var referenceIndex = sourcePrototype.InstructionList.IndexOf(instruction);
+                if (referenceIndex < 0 || referenceIndex >= newInstructions.Count)
+                    throw new ArgumentOutOfRangeException(nameof(instruction),
+                        $"lifter left a jump reference outside the instruction list (instruction {index} {source.Opcode} -> {referenceIndex}, count {sourcePrototype.InstructionList.Count})");
+
+                var reference = newInstructions[referenceIndex];
                 newInstruction.JumpReference = reference;
                 reference.BackReferences.Add(newInstruction);
             }
@@ -111,6 +126,7 @@ internal static class Rebuilder
         {
             var newInstruction = newInstructions[index];
             var instruction = sourcePrototype.InstructionList[index];
+            Context = $"instruction {index}/{newInstructions.Count} {instruction.Opcode}";
 
             switch (instruction.Opcode)
             {
@@ -204,7 +220,7 @@ internal static class Rebuilder
                     newInstruction.B = instruction.B;
                     newInstruction.AuxValues = new List<AuxValue>
                     {
-                        new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]))
+                        new((uint)GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value])))
                     };
                     
                     break;
@@ -220,7 +236,7 @@ internal static class Rebuilder
                     newInstruction.B = instruction.B;
                     newInstruction.AuxValues = new List<AuxValue>
                     {
-                        new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]))
+                        new((uint)GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value])))
                     };
 
                     break;
@@ -233,7 +249,7 @@ internal static class Rebuilder
                     newInstruction.Opcode = instruction.Opcode;
                     newInstruction.WriteOverride = SoftInstruction.WriteType.ABC;
                     newInstruction.A = instruction.A;
-                    newInstruction.B = GetOrEmitConstant(sourcePrototype.ConstantList[instruction.B]);
+                    newInstruction.B = GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[instruction.B]));
                     newInstruction.C = instruction.C;
                     
                     break;
@@ -252,7 +268,7 @@ internal static class Rebuilder
                     newInstruction.WriteOverride = SoftInstruction.WriteType.ABC;
                     newInstruction.A = instruction.A;
                     newInstruction.B = instruction.B;
-                    newInstruction.C = GetOrEmitConstant(sourcePrototype.ConstantList[instruction.C]);
+                    newInstruction.C = GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[instruction.C]));
                     
                     break;
                 }
@@ -264,7 +280,7 @@ internal static class Rebuilder
                     newInstruction.Opcode = instruction.Opcode;
                     newInstruction.WriteOverride = SoftInstruction.WriteType.AD;
                     newInstruction.A = instruction.A;
-                    newInstruction.D = GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]);
+                    newInstruction.D = GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]));
                     
                     break;
                 }
@@ -339,7 +355,7 @@ internal static class Rebuilder
                     newInstruction.D = instruction.D;
                     newInstruction.AuxValues = new List<AuxValue>
                     {
-                        new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]))
+                        new((uint)GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value])))
                     };
                     newInstruction.Opcode = instruction.AuxValues![1].Value == 0 ? Opcode.JUMPXEQKN_0 : Opcode.JUMPXEQKN_1;
                     break;
@@ -352,7 +368,7 @@ internal static class Rebuilder
                     newInstruction.D = instruction.D;
                     newInstruction.AuxValues = new List<AuxValue>
                     {
-                        new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]))
+                        new((uint)GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value])))
                     };
                     newInstruction.Opcode = instruction.AuxValues![1].Value == 0 ? Opcode.JUMPXEQKN_0 : Opcode.JUMPXEQKN_1;
                     
@@ -372,7 +388,7 @@ internal static class Rebuilder
                         {
                             newInstruction.Opcode = Opcode.GETGLOBAL;
                             newInstruction.WriteOverride = SoftInstruction.WriteType.AD;
-                            newInstruction.D = GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues[1].Value]);
+                            newInstruction.D = GetOrEmitConstant(Resolve(instruction.ConstantImports?[0], () => sourcePrototype.ConstantList[(int)instruction.AuxValues[1].Value]));
                             break;
                         }
                         case 2:
@@ -382,8 +398,8 @@ internal static class Rebuilder
 
                             newInstruction.AuxValues = new List<AuxValue>
                             {
-                                new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues[1].Value])),
-                                new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues[2].Value]))
+                                new((uint)GetOrEmitConstant(Resolve(instruction.ConstantImports?[0], () => sourcePrototype.ConstantList[(int)instruction.AuxValues[1].Value]))),
+                                new((uint)GetOrEmitConstant(Resolve(instruction.ConstantImports?[1], () => sourcePrototype.ConstantList[(int)instruction.AuxValues[2].Value])))
                             };
 
                             break;
@@ -395,9 +411,9 @@ internal static class Rebuilder
 
                             newInstruction.AuxValues = new List<AuxValue>
                             {
-                                new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues[1].Value])),
-                                new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues[2].Value])),
-                                new((uint)GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues[3].Value]))
+                                new((uint)GetOrEmitConstant(Resolve(instruction.ConstantImports?[0], () => sourcePrototype.ConstantList[(int)instruction.AuxValues[1].Value]))),
+                                new((uint)GetOrEmitConstant(Resolve(instruction.ConstantImports?[1], () => sourcePrototype.ConstantList[(int)instruction.AuxValues[2].Value]))),
+                                new((uint)GetOrEmitConstant(Resolve(instruction.ConstantImports?[2], () => sourcePrototype.ConstantList[(int)instruction.AuxValues[3].Value])))
                             };
 
                             break;
@@ -523,7 +539,7 @@ internal static class Rebuilder
                     newInstruction.Opcode = Opcode.LOADK;
                     newInstruction.WriteOverride = SoftInstruction.WriteType.AD;
                     newInstruction.A = instruction.A;
-                    newInstruction.D = GetOrEmitConstant(sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]);
+                    newInstruction.D = GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[(int)instruction.AuxValues![0].Value]));
                     
                     break;
                 }
@@ -658,7 +674,7 @@ internal static class Rebuilder
                     newInstruction.Opcode = instruction.Opcode;
                     newInstruction.WriteOverride = SoftInstruction.WriteType.AD;
                     newInstruction.A = instruction.A;
-                    newInstruction.D = GetOrEmitConstant(sourcePrototype.ConstantList[instruction.D]);
+                    newInstruction.D = GetOrEmitConstant(Resolve(instruction.ConstantReference, () => sourcePrototype.ConstantList[instruction.D]));
 
                     break;
                 }
@@ -790,6 +806,9 @@ internal static class Rebuilder
         }
     }
 
+    /// <summary>Last rebuild step executed, so a failing build names the instruction instead of a bare index.</summary>
+    [ThreadStatic] private static string? Context;
+
     private static Prototype RebuildPrototype(Module newModule, SoftModule sourceModule, SoftPrototype sourcePrototype, List<Instruction> allInstructions)
     {
         var newPrototype = new Prototype(true, sourcePrototype.Name)
@@ -797,7 +816,17 @@ internal static class Rebuilder
             ParameterCount = sourcePrototype.ParameterCount
         };
 
-        RebuildInstructions(sourceModule, sourcePrototype, newModule, newPrototype);
+        Context = $"prototype '{sourcePrototype.Name}' ({sourcePrototype.InstructionList.Count} instructions)";
+
+        try
+        {
+            RebuildInstructions(sourceModule, sourcePrototype, newModule, newPrototype);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new ArgumentOutOfRangeException(nameof(sourcePrototype), ex,
+                $"rebuild failed at {Context}");
+        }
         allInstructions.AddRange(newPrototype.Instructions!);
         
         return newPrototype;

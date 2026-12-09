@@ -140,15 +140,28 @@ end
     }
 
     /// <summary>
-    /// Cheap re-check placed in the dispatch loop. It repeats the hook-detection logic at a fixed tick
-    /// interval so patching the startup call out of the script is not enough.
+    /// Cheap re-check placed in the dispatch loop. It must not depend on any outer local: the
+    /// Modulizer hoists the entry body into its own function, so a probe declared there is invisible
+    /// from the dispatcher (the earlier `pcall(ib_hook_defense)` resolved nil, pcall(nil) returns false
+    /// and every build poisoned itself at the first re-check). Globals resolve everywhere, so the
+    /// probe is written against globals only and inlines the two cheapest checks.
     /// </summary>
     public static string DispatchHook(int interval, string trapName) => $@"
         ib_hook_ticks = (ib_hook_ticks or 0) + 1
         if ib_hook_ticks % {interval} == 0 then
-            local ib_hook_ok, ib_hook_clean = pcall(ib_hook_defense)
-            if not ib_hook_ok or not ib_hook_clean then
-                {trapName} = ({trapName} or 0) + 1
+            if debug and debug.gethook then
+                local ib_hook_ok, ib_hook_value = pcall(debug.gethook)
+                if ib_hook_ok and ib_hook_value ~= nil then
+                    {trapName} = ({trapName} or 0) + 1
+                end
+            end
+            if getfenv then
+                local ib_hook_ok, ib_hook_env = pcall(getfenv)
+                if ib_hook_ok and type(ib_hook_env) == 'table' then
+                    if ib_hook_env.hookfunction or ib_hook_env.newcclosure or ib_hook_env.replaceclosure then
+                        {trapName} = ({trapName} or 0) + 1
+                    end
+                end
             end
         end
 ";

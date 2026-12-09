@@ -161,6 +161,18 @@ public static class IB3
         Console.WriteLine("DEBUG!");
 #endif
 
+        /* The layer that is about to be virtualised by a second pass is built *without* the anti-tamper
+           prologue. Its environment probes would run inside the outer VM, where getfenv/setfenv and
+           metatable behaviour are emulated: a legitimately clean host then fails a probe and the guest
+           poisons itself, silently. The outermost layer carries the probes instead, which is where they
+           protect the whole chunk. If the second pass cannot be produced, the build is redone with the
+           prologue (layer -1 = single layer, probes on). */
+        var willDoubleVm = layer == 0 && FeatureFlag.IsEnabled(Feature.FREE_VERSION_DOUBLE_VM);
+        var antiTamperWasEnabled = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_ANTI_TAMPER);
+
+        if (willDoubleVm && antiTamperWasEnabled)
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_ANTI_TAMPER, false);
+
         var preprocessingTree = LuaSyntaxTree.ParseText(input, new LuaParseOptions(LuaSyntaxOptions.Luau));
         
         if (preprocessingTree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { })
@@ -223,6 +235,10 @@ public static class IB3
         if (!string.IsNullOrEmpty(dumpPath))
             File.WriteAllText(dumpPath, ((LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace()).ToFullString());
 
+        /* Integer constants are rendered as hex / binary with digit separators so the constant pool does
+           not read as a column of plain decimals. Bit-identical: only the notation changes. */
+        obfuscatedNode = NumericStyleRewriter.Apply(obfuscatedNode);
+
         var beautified = (LuaSyntaxNode)obfuscatedNode.NormalizeWhitespace();
         var obfuscatedBeautified = LuaSyntaxTree.Create(beautified);
 
@@ -245,9 +261,10 @@ public static class IB3
         /* Double VM: feed the generated VM script back through the whole pipeline. The second pass gets
            its own keys, opcode permutation, dispatcher split and entry shell, so the bootstrap that
            the first pass produced is itself virtualised. */
-        if (layer == 0 &&
-            FeatureFlag.IsEnabled(Feature.FREE_VERSION_DOUBLE_VM) &&
-            result.Length is > 0 and <= DoubleVmMaxSourceBytes)
+        if (willDoubleVm)
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_ANTI_TAMPER, antiTamperWasEnabled);
+
+        if (willDoubleVm && result.Length is > 0 and <= DoubleVmMaxSourceBytes)
         {
             /* The second pass virtualises the bootstrap itself, which is a single prototype of several
                thousand instructions. Three passes are skipped there because they are either useless on
@@ -283,11 +300,13 @@ public static class IB3
                 if (secondOk && second.Length > 0)
                     return (true, second);
 
-                Console.Error.WriteLine("[DoubleVM] second pass produced no output; keeping the single pass build");
+                Console.Error.WriteLine("[DoubleVM] second pass produced no output; falling back to the single pass build");
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                Console.Error.WriteLine($"[DoubleVM] second pass failed ({ex.GetType().Name}); keeping the single pass build");
+                Console.Error.WriteLine($"[DoubleVM] second pass failed ({ex.GetType().Name}); falling back to the single pass build");
+                if (Environment.GetEnvironmentVariable("IB3_DOUBLEVM_DEBUG") is { Length: > 0 })
+                    Console.Error.WriteLine(ex.ToString());
             }
             finally
             {
@@ -296,6 +315,12 @@ public static class IB3
                 FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, integrityWasEnabled);
             }
         }
+
+        /* No second layer (dropped by the size cap, or the second pass failed): this layer carries the
+           whole protection, so it must be rebuilt with its anti-tamper prologue. layer = -1 marks a
+           single-layer build, which neither suppresses the prologue nor recurses again. */
+        if (willDoubleVm && antiTamperWasEnabled)
+            return Obfuscate(input, version, id, -1);
 
         return (true, result);
     }

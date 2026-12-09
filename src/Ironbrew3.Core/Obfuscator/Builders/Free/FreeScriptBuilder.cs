@@ -182,9 +182,11 @@ internal class FreeScriptBuilder : ScriptBuilder
         /* Control flow splitting runs before flattening so the flattener sees the split blocks. */
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_CFS))
             ControlFlowSplitter.Apply(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
+        module.DebugCheckAuxTargets("CFS");
 
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_STATE_MACHINE_CFO))
             StateMachineCFO.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
+        module.DebugCheckAuxTargets("CFO");
 
         if (FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_CFO))
             OpaqueJumper.Visit(module, _customVirtuals, _instructionVirtualMapping, _existingEnumMapping);
@@ -196,6 +198,7 @@ internal class FreeScriptBuilder : ScriptBuilder
 #if DEBUG
             Console.WriteLine($"[CffOptimizer] removed {removed} dead instruction(s), threaded {threaded} jump(s)");
 #endif
+            module.DebugCheckAuxTargets("CffOptimizer");
             _ = removed;
             _ = threaded;
         }
@@ -209,6 +212,7 @@ internal class FreeScriptBuilder : ScriptBuilder
 
         /* MBA operand/key encoding runs last so it sees the final constant indices and jump targets. */
         var mbaSchedule = MbaObfuscator.Apply(module);
+        module.DebugCheckAuxTargets("MBA");
 
         /* Instruction fusion runs here, not earlier: at this point every operand carries its final
            constant index / jump target, and its aux values are already MBA encoded, so the packed
@@ -364,7 +368,7 @@ internal class FreeScriptBuilder : ScriptBuilder
         var instructionsAreFirst = Ib3Random.GetInt32(2) == 1;
         script = script.Replace("PROTOTYPEINDEX1", instructionsAreFirst ? "INSTRUCTIONS_INDEX" : "PROTOTYPES_INDEX");
         script = script.Replace("PROTOTYPEINDEX2", instructionsAreFirst ? "PROTOTYPES_INDEX" : "INSTRUCTIONS_INDEX");
-        
+
         script += ScriptParts.Wrapper;
         
         var registerSets = new List<Register>
@@ -622,8 +626,15 @@ internal class FreeScriptBuilder : ScriptBuilder
             script = script.Replace("POISON_GUARD", $"if {trapName} and {trapName} > 0 then return end");
         }
 
-        script = script.Replace("BINARY_TREE", PolymorphicVm.BuildDispatcher(virtuals, vmPlan));
-        if (Environment.GetEnvironmentVariable("IB3_DUMP_SCRIPT") is { Length: > 0 } scriptPath)
+        if (Environment.GetEnvironmentVariable("IB3_VMP_DEBUG") == "1")
+        {
+            var dup = virtuals.GroupBy(v => v.Enum).Where(g => g.Count() > 1).ToList();
+            Console.Error.WriteLine($"[vmp] handlers={virtuals.Count} distinct={virtuals.Select(v => v.Enum).Distinct().Count()} splitMod={vmPlan.HandlerSplitModulus}");
+            foreach (var d in dup.Take(10))
+                Console.Error.WriteLine($"[vmp] duplicate enum {d.Key}: {string.Join(",", d.Select(v => v.GetOpcode()))}");
+        }
+
+        script = script.Replace("BINARY_TREE", PolymorphicVm.BuildDispatcher(virtuals, vmPlan));        if (Environment.GetEnvironmentVariable("IB3_DUMP_SCRIPT") is { Length: > 0 } scriptPath)
             File.WriteAllText(scriptPath, script);
 
         var parsed = SyntaxFactory.ParseCompilationUnit(script);
@@ -646,7 +657,20 @@ internal class FreeScriptBuilder : ScriptBuilder
             ? parsed
             : new ControlFlowFlattener().Visit(parsed).NormalizeWhitespace();
         if (!skipAstRewriters && FeatureFlag.IsEnabled(Feature.FREE_VERSION_MODULIZE))
-            flattenedNode = new Modulizer().Visit(flattenedNode).NormalizeWhitespace();
+        {
+            /* The Modulizer re-parses its own output and refuses to hand back invalid Lua. On rare
+               shapes (the carrier return in particular) it loses a table field key and emits a bare
+               `= function ...`; the exception names the line but the build still dies. A cosmetic pass
+               must never cost a build, so a failure keeps the pre-Modulizer tree and warns. */
+            try
+            {
+                flattenedNode = new Modulizer().Visit(flattenedNode).NormalizeWhitespace();
+            }
+            catch (InvalidOperationException ex)
+            {
+                Console.Error.WriteLine($"[Modulizer] skipped: {ex.Message.Split('\n')[0]}");
+            }
+        }
         
         
         //for (var i = 0; i <= Ib3Random.GetInt32(1,3); i++) // run multiple times for good confusing generation idk lol
@@ -686,7 +710,11 @@ internal class FreeScriptBuilder : ScriptBuilder
             if (prologue.GetDiagnostics().All(d => d.Severity != DiagnosticSeverity.Error) &&
                 finalized is CompilationUnitSyntax prologueBody)
             {
-                var prologueRoot = (CompilationUnitSyntax)prologue.GetRoot();
+                /* Every string literal in the prologue is emitted as decimal byte escapes: the prologue is
+                   attached after the string encryption pass and after every AST rewriter, so its probe
+                   names, host API names and reference-brand markers would otherwise ship in plain text
+                   inside an otherwise unreadable file. */
+                var prologueRoot = (CompilationUnitSyntax)StringLiteralEscaper.Apply(prologue.GetRoot());
                 finalized = ScriptWrapper.InsertBeforeEntryReturn(prologueBody, prologueRoot.Statements.Statements, entryField);
             }
             else if (Environment.GetEnvironmentVariable("IB3_DUMP_AT") is { Length: > 0 })

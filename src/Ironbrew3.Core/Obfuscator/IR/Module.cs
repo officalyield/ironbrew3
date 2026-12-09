@@ -156,6 +156,36 @@ internal class Module
     /// serialized as <c>D = 0</c>. A dangling reference is always a compiler bug (a pass removed a
     /// target without retargeting its back references), so it is reported as a build-time failure.
     /// </summary>
+    /// <summary>
+    /// IB3_JUMP_DEBUG=1 diagnostic: report (to stderr) any dispatch slot whose target is no longer part
+    /// of its prototype, named with the pipeline stage that produced it.
+    /// </summary>
+    public void DebugCheckAuxTargets(string stage)
+    {
+        if (Environment.GetEnvironmentVariable("IB3_JUMP_DEBUG") != "1")
+            return;
+
+        for (var pi = 0; pi < Prototypes.Count; pi++)
+        {
+            var instructions = Prototypes[pi].Instructions;
+            if (instructions is null) continue;
+
+            var positions = new HashSet<Instruction>(instructions, ReferenceEqualityComparer.Instance);
+            for (var i = 0; i < instructions.Count; i++)
+            {
+                var instruction = instructions[i];
+                if (instruction.AuxJumpReferences is not { } refs)
+                    continue;
+
+                for (var k = 0; k < refs.Count; k++)
+                {
+                    if (!positions.Contains(refs[k]))
+                        Console.Error.WriteLine($"[jump-debug] after {stage}: proto {pi} ins {i} {instruction.Opcode} aux[{k}] target missing");
+                }
+            }
+        }
+    }
+
     public void ValidateJumps()
     {
         var problems = new List<string>();

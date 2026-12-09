@@ -52,6 +52,30 @@ static class Program
     
     
     
+    /// <summary>
+    /// Applies a comma separated feature list such as <c>CFS,VMP,DOUBLE_VM</c>. Accepts the bare name,
+    /// the full enum name, and the <c>GENERATES_</c> infix, so both <c>SUPERINSTRUCTIONS</c> and
+    /// <c>FREE_VERSION_GENERATES_SUPERINSTRUCTIONS</c> resolve.
+    /// </summary>
+    private static void ApplyFeatureList(string? list, bool value)
+    {
+        if (list is not { Length: > 0 })
+            return;
+
+        foreach (var rawName in list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var name = rawName.StartsWith("FREE_VERSION_", StringComparison.Ordinal) ? rawName : "FREE_VERSION_" + rawName;
+            if (!Enum.TryParse<Feature>(name, out var feature))
+            {
+                var withGenerates = name.Replace("FREE_VERSION_", "FREE_VERSION_GENERATES_");
+                Enum.TryParse(withGenerates, out feature);
+            }
+
+            if (Enum.IsDefined(feature))
+                FeatureFlag.Set(feature, value);
+        }
+    }
+
     static void Main(string[] args)
     {
         /* Debug switch: IB3_PLAIN=1 disables the instruction level passes so a VM failure can be
@@ -62,23 +86,12 @@ static class Program
             FeatureFlag.ApplyPreset(SecurityPreset.Maximum);
 
         /* IB3_DISABLE=CFS,VMP,... turns individual flags off after the preset is applied. */
-        if (Environment.GetEnvironmentVariable("IB3_DISABLE") is { Length: > 0 } disabled)
-        {
-            foreach (var rawName in disabled.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                /* Accept both the bare feature name ("CFS") and the full enum name ("FREE_VERSION_GENERATES_CFS"),
-                   with or without the FREE_VERSION_ prefix; the GENERATES_ infix is optional. */
-                var name = rawName.StartsWith("FREE_VERSION_", StringComparison.Ordinal) ? rawName : "FREE_VERSION_" + rawName;
-                if (!Enum.TryParse<Feature>(name, out var feature))
-                {
-                    var withGenerates = name.Replace("FREE_VERSION_", "FREE_VERSION_GENERATES_");
-                    Enum.TryParse(withGenerates, out feature);
-                }
+        ApplyFeatureList(Environment.GetEnvironmentVariable("IB3_DISABLE"), false);
 
-                if (Enum.IsDefined(feature))
-                    FeatureFlag.Set(feature, false);
-            }
-        }
+        /* IB3_ENABLE=CFS,VMP,... turns individual flags on after the preset (default off). The mirror
+           of IB3_DISABLE: it is how a pass is added one at a time when a build fails somewhere in
+           the pipeline. */
+        ApplyFeatureList(Environment.GetEnvironmentVariable("IB3_ENABLE"), true);
 
         if (Environment.GetEnvironmentVariable("IB3_NO_STR") == "1")
         {

@@ -163,6 +163,20 @@ internal static class CffOptimizer
     {
         var removed = 0;
 
+        /* A dispatch slot (CFO_DISPATCH) or an XOR jump (CFO_JUMP_XOR) points at its targets through
+           AuxJumpReferences, which does not register a back reference. Dropping such a NOP left the
+           aux slot pointing at an instruction that no longer exists, and FinalizeJumps then wrote a
+           target of 0 ("CFO_DISPATCH aux[1]: dangling jump target"). */
+        var auxTargets = new HashSet<Instruction>();
+        foreach (var instruction in instructions)
+        {
+            if (instruction.AuxJumpReferences is { } auxJumps)
+            {
+                foreach (var auxJump in auxJumps)
+                    auxTargets.Add(auxJump);
+            }
+        }
+
         for (var i = instructions.Count - 1; i >= 0; i--)
         {
             var instruction = instructions[i];
@@ -171,6 +185,9 @@ internal static class CffOptimizer
                 continue;
 
             if (instruction.BackReferences.Count > 0)
+                continue;
+
+            if (auxTargets.Contains(instruction))
                 continue;
 
             instructions.RemoveAt(i);

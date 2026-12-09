@@ -95,7 +95,12 @@ end
 ");
 
         /* Anti-hook / anti-loadstring layer: it reports a dirty environment. Host independent: a plain
-           Luau host has no loadstring, so the strict path is skipped. */
+           Luau host has no loadstring, so the strict path is skipped.
+
+           The definition lives here, in the prologue, because the prologue is attached after every
+           AST rewriter. The dispatcher's periodic re-check does not call this function (an upvalue that
+           far out is not stable through the Modulizer); it runs a compact global-only probe instead
+           (HookDefense.DispatchHook). */
         builder.Append(HookDefense.Build());
         builder.Append($@"
 if not {pinCheck}() then

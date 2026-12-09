@@ -244,7 +244,11 @@ public class ScriptWrapper(Dictionary<NamedParameterSyntax, ExpressionSyntax> wr
             
             
             // Can make the "encryption" better. A harder exec flow
-            foreach (var literal in literalStrings)
+            /* Ordered by the index the collector assigned (first appearance), never by dictionary
+               iteration: a Dictionary<string, …> enumerates in hash-bucket order, and .NET randomises
+               the string hash per process, so the same IB3_SEED produced a different byte layout (and
+               a different, occasionally broken, build) on every run. */
+            foreach (var literal in literalStrings.OrderBy(pair => pair.Value))
             {
                 var prvXorKey = Ib3Random.GetInt32(1, 254);
                 var prvXorBytes = XorStr(prvXorKey, LuaEncoding.GetBytes(literal.Key));
@@ -314,7 +318,7 @@ end
         if (parameterText.Length > 0) parameterText += ", ";
         parameterText += "...";
 
-        var argumentText = string.Join(", ", arguments.Select(a => a.ToFullString()));
+        var argumentText = BuildArguments(arguments);
         var bodyText = body.NormalizeWhitespace().ToFullString();
         var field = EntryField;
         var sentinel = MetatableSentinel;
@@ -330,6 +334,103 @@ end
                   + $"__newindex=function(c,k,v)end}}):{field}()()";
 
         return LuaSyntaxTree.ParseText(shell, new LuaParseOptions(LuaSyntaxOptions.Luau)).GetRoot();
+    }
+
+    private static readonly Regex HostNamePattern = new(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Builds the call site argument list for the entry closure.
+    ///
+    /// The host functions the bootstrap runs on used to be handed over as plain text
+    /// (<c>getfenv, math.cos, string.char, print, coroutine.yield, bit32 or bit, ...</c>), which told a
+    /// reader exactly which library functions the VM relies on and where to hook it. Every argument
+    /// that resolves to a global (a dotted name, or a <c>A or B</c> pair of them) is now fetched at run
+    /// time through <c>_G</c>/<c>getfenv</c> from a byte-escaped name, so the tail only carries numbers
+    /// and escape sequences. An inline resolver is emitted only when at least one argument needed it.
+    /// </summary>
+    private static string BuildArguments(List<ExpressionSyntax> arguments)
+    {
+        var hidden = 0;
+        var rendered = new List<string>(arguments.Count);
+
+        foreach (var argument in arguments)
+        {
+            var text = argument.ToFullString().Trim();
+            var replacement = HideHostName(text);
+
+            if (replacement is not null)
+                hidden++;
+
+            rendered.Add(replacement ?? text);
+        }
+
+        if (hidden == 0)
+            return string.Join(", ", rendered);
+
+        return $@"(function()
+  local E = getfenv and getfenv() or _G
+  local function Q(s)
+    local v, i = E, 1
+    while true do
+      local d = s:find('.', i, true)
+      local k = s:sub(i, d and d - 1)
+      v = v and v[k]
+      if not d then break end
+      i = d + 1
+    end
+    return v
+  end
+  return {string.Join(", ", rendered)}
+end)()";
+    }
+
+    private static string? HideHostName(string text)
+    {
+        if (HostNamePattern.IsMatch(text))
+            return $"Q({StringLiteralEscaper.Escape(text)})";
+
+        var index = text.IndexOf(" or ", StringComparison.Ordinal);
+        if (index <= 0)
+            return null;
+
+        var left = text[..index].Trim();
+        var right = text[(index + 4)..].Trim();
+
+        if (!HostNamePattern.IsMatch(left))
+            return null;
+
+        var leftRendered = $"Q({StringLiteralEscaper.Escape(left)})";
+
+        return HostNamePattern.IsMatch(right)
+            ? leftRendered + " or " + $"Q({StringLiteralEscaper.Escape(right)})"
+            : leftRendered + " or " + right;
+    }
+
+    /// <summary>
+    /// Inserts statements at the start of the entry closure body — the statement list that holds the
+    /// carrier return. A local declared there encloses everything the body later defines (including
+    /// wrapClosure and its dispatcher), which is what makes a probe function usable as an upvalue from
+    /// inside the dispatch loop.
+    /// </summary>
+    public static CompilationUnitSyntax InsertAtEntryBodyStart(CompilationUnitSyntax unit, IEnumerable<StatementSyntax> statements, string entryField)
+    {
+        foreach (var returnStatement in unit.DescendantNodes().OfType<ReturnStatementSyntax>())
+        {
+            if (returnStatement.Expressions.Count != 1 ||
+                returnStatement.Expressions[0] is not TableConstructorExpressionSyntax table)
+                continue;
+
+            if (!table.Fields.Any(f => f is IdentifierKeyedTableFieldSyntax named && named.Identifier.Text == entryField))
+                continue;
+
+            if (returnStatement.Parent is not StatementListSyntax list)
+                continue;
+
+            var updated = list.Update(list.Statements.InsertRange(0, statements));
+            return unit.ReplaceNode(list, updated);
+        }
+
+        throw new InvalidOperationException("carrier return statement not found");
     }
 
     /// <summary>

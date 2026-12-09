@@ -441,6 +441,16 @@ public static class Lifter
                     break;
                 }
                 
+                // Constant Reference B (register/constant, so the operand is a constant index)
+                case Opcode.SUBRK:
+                case Opcode.DIVRK:
+                {
+                    var constantIndex = softPrototype.ConstantList.IndexOf(instruction.ConstantReference!);
+                    if (constantIndex >= 0)
+                        instruction.B = constantIndex;
+                    break;
+                }
+
                 // Constant Reference C
                 case Opcode.ADDK:
                 case Opcode.SUBK:
