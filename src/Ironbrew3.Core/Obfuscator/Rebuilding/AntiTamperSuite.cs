@@ -1,5 +1,6 @@
-// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 using System.Text;
+using Ironbrew3.Core.Obfuscator.SyntaxTree.ScriptRewriters;
 
 namespace Ironbrew3.Core.Obfuscator.Rebuilding;
 
@@ -41,6 +42,28 @@ internal static class AntiTamperSuite
         "table.insert", "table.concat", "table.unpack", "math.floor", "coroutine.resume", "coroutine.yield"
     ];
 
+    /// <summary>
+    /// Name of the resolver that turns a byte-escaped name into the host function it names.
+    /// Emitted at the top of the prologue so the pin tables below do not spell out
+    /// <c>pcall, xpcall, string.byte, coroutine.yield, ...</c> for a reader.
+    /// </summary>
+    private const string Resolver = "ib_env_get";
+
+    private static string ResolverSource() => $@"
+local function {Resolver}(s)
+    local v = (getfenv and getfenv()) or _G
+    local i = 1
+    while true do
+        local d = s:find('.', i, true)
+        local k = s:sub(i, d and d - 1)
+        v = v and v[k]
+        if not d then break end
+        i = d + 1
+    end
+    return v
+end
+";
+
     private static string PinTable(string name, string indent)
     {
         var builder = new StringBuilder();
@@ -48,7 +71,7 @@ internal static class AntiTamperSuite
         for (var i = 0; i < PinnedBuiltins.Length; i++)
         {
             if (i > 0) builder.Append(", ");
-            builder.Append(PinnedBuiltins[i]);
+            builder.Append($"{Resolver}({StringLiteralEscaper.Escape(PinnedBuiltins[i])})");
         }
         builder.Append(" }\n");
         return builder.ToString();
@@ -71,6 +94,7 @@ local function {trapFunction}()
     {trapName} = ({trapName} or 0) + 1
 end
 ");
+        builder.Append(ResolverSource());
 
         /* Builtin pinning (Luraph V14.7): capture the host functions once, compare identity later. */
         builder.Append(PinTable(pinTable, ""));

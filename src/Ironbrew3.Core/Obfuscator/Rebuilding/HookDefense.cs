@@ -1,4 +1,4 @@
-// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
 
 using System.Text;
 using Ironbrew3.Core;
@@ -80,7 +80,7 @@ local function ib_hook_defense()
     end
 
     -- 2. loadstring / load: the exact target of the attack this module is named after.
-    local loaders = { loadstring, load }
+    local loaders = { ib_env_get(""\108\111\097\100\115\116\114\105\110\103""), ib_env_get(""\108\111\097\100"") }
 
     for _, loader in loaders do
         if loader ~= nil then
@@ -107,7 +107,7 @@ local function ib_hook_defense()
     end
 
     -- 3. Interpreter primitives the bootstrap depends on must still be the host's builtins.
-    local primitives = { pcall, xpcall, getfenv, setfenv, debug.info, coroutine.wrap }
+    local primitives = { ib_env_get(""\112\099\097\108\108""), ib_env_get(""\120\112\099\097\108\108""), ib_env_get(""\103\101\116\102\101\110\118""), ib_env_get(""\115\101\116\102\101\110\118""), ib_env_get(""\100\101\098\117\103\046\105\110\102\111""), ib_env_get(""\099\111\114\111\117\116\105\110\101\046\119\114\097\112"") }
 
     for _, primitive in pairs(primitives) do
         if primitive ~= nil and type(primitive) == 'function' then
