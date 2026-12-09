@@ -117,7 +117,14 @@ local function ib_hook_defense()
         end
     end
 
-    -- 4. A debug hook means someone is sampling our dispatcher.
+    -- 4. Metatable locking must still be honoured. Same idea as the Luraph V14.7 probe on Instances:
+    --    an environment that ignores __metatable is an environment that can patch our carrier.
+    local probeMeta = {}
+    if getmetatable(setmetatable({}, { __metatable = probeMeta })) ~= probeMeta then
+        return false
+    end
+
+    -- 5. A debug hook means someone is sampling our dispatcher.
     if debug and debug.gethook then
         local ok, hook = pcall(debug.gethook)
         if ok and hook ~= nil then
@@ -136,12 +143,12 @@ end
     /// Cheap re-check placed in the dispatch loop. It repeats the hook-detection logic at a fixed tick
     /// interval so patching the startup call out of the script is not enough.
     /// </summary>
-    public static string DispatchHook(int interval) => $@"
+    public static string DispatchHook(int interval, string trapName) => $@"
         ib_hook_ticks = (ib_hook_ticks or 0) + 1
         if ib_hook_ticks % {interval} == 0 then
             local ib_hook_ok, ib_hook_clean = pcall(ib_hook_defense)
             if not ib_hook_ok or not ib_hook_clean then
-                ib_terminate()
+                {trapName} = ({trapName} or 0) + 1
             end
         end
 ";

@@ -17,7 +17,9 @@ public static class FeatureFlag
     private static readonly Dictionary<Feature, bool> Flags = new()
     {
         /* Free Version */
-        { Feature.INCLUDE_WATERMARK, true },
+        /* Off by default: the generated chunk must begin with `return setmetatable(...)` and carry no
+           banner a reverse engineer can read. */
+        { Feature.INCLUDE_WATERMARK, false },
         { Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS, true },
         { Feature.FREE_VERSION_GENERATES_SUPEROPERATORS, true },
         { Feature.FREE_VERSION_GENERATES_POLYMORPHICS, true },

@@ -272,10 +272,22 @@ public static class IB3
 
             try
             {
+                /* The second pass re-lifts a generated bootstrap that is one huge prototype with
+                   deeply nested vararg closures. A Luau lifter edge case there (an instruction whose
+                   auxiliary index no longer resolves after the pass chain) must never cost the user a
+                   build: the first pass is already fully hardened (VMP, dynamic keys, CFS/CFF, MBA,
+                   anti-tamper, poisoned shell), so a failed second pass degrades to it instead of
+                   throwing. */
                 var (secondOk, second) = Obfuscate(result, version, id, layer + 1);
 
                 if (secondOk && second.Length > 0)
                     return (true, second);
+
+                Console.Error.WriteLine("[DoubleVM] second pass produced no output; keeping the single pass build");
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.Error.WriteLine($"[DoubleVM] second pass failed ({ex.GetType().Name}); keeping the single pass build");
             }
             finally
             {

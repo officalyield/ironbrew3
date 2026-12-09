@@ -20,7 +20,9 @@ do
     local KEY_SEED = "\215\253Pm\201R\197\183\225rYU\177\157\2477"
 
     local function fail()
-        error("MoonVeil environment integrity check failed", 0)
+        -- Silent poison: the reference sample raised a descriptive error here, which is exactly the
+        -- hint a reverse engineer reads out of a hooked pcall. The flag it raises derails the VM instead.
+        {TRAP}
     end
 
     local function errorContainsInvalidMember(value)
@@ -120,7 +122,8 @@ local failures = {}
 local passed = 0
 
 local function fail(message)
-    error(tostring(message), 0)
+    -- No message ever reaches the host: the violation only raises the poison flag.
+    {TRAP}
 end
 
 local function expect(condition, message)
@@ -496,7 +499,7 @@ check("Path2D release-729 precision", function()
     exactUDim2("Path2D endpoint wrap", result.endpoint, 0.07500000298023224, 0, -0.019999999552965164, 0)
 end)
 
-if #failures > 0 then error("ib:tamper", 0) end
+if #failures > 0 then {TRAP} end
 """;
 
     /// <summary>Luraph V14.7: builtin pinning, normalized error comparison, task/loadstring checks.</summary>
@@ -505,9 +508,9 @@ if #failures > 0 then error("ib:tamper", 0) end
 		
 do
     local function detected(reason)
-        while true do
-            reason = reason
-        end
+        -- The reference sample spins forever here (freezing the host). We only raise the poison flag,
+        -- so execution derails silently and immediately instead of hanging the game.
+        {TRAP}
     end
 
     local function check(value, reason)

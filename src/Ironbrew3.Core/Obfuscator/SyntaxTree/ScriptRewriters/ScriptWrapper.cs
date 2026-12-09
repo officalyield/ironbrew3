@@ -175,9 +175,35 @@ internal class StringThing : LuaSyntaxRewriter
 }
 
 
+/// <summary>
+/// Wraps the generated script body into the entry expression.
+///
+/// The shape follows the carrier-table entry used by Luraph (see the public
+/// <c>terrorlua/obfuscator-samples</c> collection): one single top level expression
+///
+/// <code>
+/// return setmetatable((function(p1, p2, ..., ...) BODY end)(a1, a2, ...), {
+///     __metatable = '&lt;sentinel&gt;',
+///     __index = function(c, k) return c.F end,
+///     __call = function(c, ...) return c.F()(...) end,
+///     ...
+/// }):F()()
+/// </code>
+///
+/// so the first tokens of the output are <c>return setmetatable</c> and nothing friendly
+/// (<c>local x = ...</c> preamble, comments, helper names) is visible at the top level: the whole
+/// bootstrap, anti-tamper prologue and VM live inside the closure scope. The carrier adds
+/// metatable traps (locked <c>__metatable</c>, silent <c>__newindex</c>, decoy <c>__index</c>).
+/// </summary>
 public class ScriptWrapper(Dictionary<NamedParameterSyntax, ExpressionSyntax> wrappedParameters)
     : LuaSyntaxRewriter
 {
+    /// <summary>Name of the carrier field that returns the VM entry (randomised per build).</summary>
+    public string EntryField { get; init; } = "F";
+
+    /// <summary>Value of the carrier's locked <c>__metatable</c>.</summary>
+    public string MetatableSentinel { get; init; } = "locked";
+
     private static readonly Encoding LuaEncoding = Encoding.GetEncoding(28591);
     private static byte[] XorStr(int key, byte[] bytes)
     {
@@ -283,17 +309,56 @@ end
         
         var body = ((CompilationUnitSyntax)newNode).Statements;
         body = body.Update(body.Statements.InsertRange(0, x.Statements.Statements));
-        
-        return SyntaxFactory.CompilationUnit(SyntaxFactory.StatementList(
-            SyntaxFactory.ReturnStatement(
-                SyntaxFactory.SingletonSeparatedList<ExpressionSyntax>(
-                    SyntaxFactory.FunctionCallExpression(
-                        SyntaxFactory.ParenthesizedExpression(
-                            SyntaxFactory.AnonymousFunctionExpression(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)).AddParameters(SyntaxFactory.VarArgParameter()), body)
-                        ),
-                        SyntaxFactory.ExpressionListFunctionArgument(SyntaxFactory.SeparatedList(arguments)))
-                )
-            )
-        ));
+
+        var parameterText = string.Join(", ", parameters.Select(p => p.ToString()));
+        if (parameterText.Length > 0) parameterText += ", ";
+        parameterText += "...";
+
+        var argumentText = string.Join(", ", arguments.Select(a => a.ToFullString()));
+        var bodyText = body.NormalizeWhitespace().ToFullString();
+        var field = EntryField;
+        var sentinel = MetatableSentinel;
+
+        /* One expression, Luraph style: carrier table literal + locked metatable, entry invoked as a
+           method of the carrier so no bare `(function() end)()` shape remains at the top level. */
+        var shell = $"return setmetatable((function({parameterText}){bodyText} end)({argumentText}),"
+                  + $"{{__metatable='{sentinel}',"
+                  + $"__index=function(c,k)return c.{field} end,"
+                  + $"__call=function(c,...)return c.{field}()(...) end,"
+                  + $"__tostring=function(c)return '{sentinel}' end,"
+                  + $"__len=function(c)return 0 end,"
+                  + $"__newindex=function(c,k,v)end}}):{field}()()";
+
+        return LuaSyntaxTree.ParseText(shell, new LuaParseOptions(LuaSyntaxOptions.Luau)).GetRoot();
     }
+
+    /// <summary>
+    /// Merges the anti-tamper prologue into the entry body, immediately before the statement that
+    /// builds the carrier table. This runs after every AST rewriter, so the prologue is shipped
+    /// verbatim (an earlier version inserted it before the rewriters, which turned the poison flag
+    /// into a function parameter and reset it to 0).
+    /// </summary>
+    public static CompilationUnitSyntax InsertBeforeEntryReturn(CompilationUnitSyntax unit, IEnumerable<StatementSyntax> statements, string entryField)
+    {
+        foreach (var returnStatement in unit.DescendantNodes().OfType<ReturnStatementSyntax>())
+        {
+            if (returnStatement.Expressions.Count != 1 ||
+                returnStatement.Expressions[0] is not TableConstructorExpressionSyntax table)
+                continue;
+
+            var isCarrier = table.Fields.Any(f => f is IdentifierKeyedTableFieldSyntax named && named.Identifier.Text == entryField);
+            if (!isCarrier)
+                continue;
+
+            if (returnStatement.Parent is not StatementListSyntax list)
+                continue;
+
+            var index = list.Statements.IndexOf(returnStatement);
+            var updated = list.Update(list.Statements.InsertRange(index, statements));
+            return unit.ReplaceNode(list, updated);
+        }
+
+        throw new InvalidOperationException("carrier return statement not found");
+    }
+
 }

@@ -105,8 +105,14 @@ body, so the fused instructions disappear from the instruction stream entirely.
 * integrity checks: the decoded image is checksummed at the first dispatch tick and every 65536 ticks,
   with a trap loop on mismatch,
 * decoy handlers: 16–48 extra never-firing handlers per build,
-* mutated entry shell: the exposed value is a locked metatable carrier with `__call`, `__metatable`,
-  `__index`, `__newindex`, `__tostring`, `__len` — the classic bare IIFE shape is gone.
+* carrier entry shell (Luraph shape): the whole chunk is one expression,
+  `return setmetatable((function(...) BODY end)(ARGS), META):field()()`. The body returns a carrier
+  table whose only field is the VM entry thunk; `META` locks itself with a random `__metatable`
+  sentinel, answers every missing key with the entry thunk (`__index` decoy), swallows writes
+  (`__newindex`), and exposes `__call`/`__tostring`/`__len`. Nothing friendly is visible at the top
+  level: no `local x = ...` preamble, no shell function, no comment (the watermark is off by default).
+  The anti-tamper prologue is merged into the body immediately before the carrier return, so it lives
+  inside the same closure and the chunk still starts with `return setmetatable`.
 
 ### Anti-tamper — `Rebuilding/AntiTamperSuite.cs`, `Rebuilding/AntiTamperTemplates.cs`
 
@@ -138,8 +144,23 @@ prologue and again from the dispatch loop:
 
 Every probe is `pcall`-wrapped and a missing function counts as "not present", so a plain Luau host (no
 `loadstring`) and a normal Roblox client both pass; only a wrapped or instrumented environment fails.
+The probe also verifies that metatable locking is honoured (Luraph V14.7 does the same on Instances),
+and a Luraph V14.7 style **builtin pinning** table captures the host functions the bootstrap trusts at
+load time and re-checks their identity at every checkpoint.
+
 Verified with `tools/hook_test.sh` (clean host runs, wrapped `loadstring`, `hookfunction` and
-`newcclosure` hosts refuse without printing anything).
+`newcclosure` hosts refuse silently: no output, no error text, exit 0).
+
+### Silent opcode poisoning (`FreeScriptBuilder`, `ScriptParts.Wrapper`, `AntiTamperSuite`)
+
+A tamper report never surfaces. Every check — environment probes, hook defense, builtin pinning,
+integrity checks, the load time checksum — only increments a build-random flag. The dispatcher reads it
+on its next tick, stamps a bogus opcode id into the instruction slot it is about to run
+(`inst[INSTRUTIONENUM_INDEX] = flag * 65537`), corrupts the constant pool and returns with no values;
+`wrapped` sees the same flag and returns nothing as well. A tampered host therefore gets a script that
+quietly does the wrong thing — no `error`, no traceback, no "Ironbrew VM Error" banner (the VM's error
+path now re-raises the guest's own error object unchanged, so a program's own `error("x")` still
+propagates through `pcall` without naming the VM).
 
 ### Bytecode transport and bootstrap cost
 
@@ -245,20 +266,26 @@ Every entry below was reproduced on Luau 0.685 with a fixed `IB3_SEED` and is co
 
 ## Known issues
 
-1. **Double VM is on by default and verified.** The two defects that made it fail on hello world —
+1. **Double VM falls back to the single pass when the second pass cannot lift the input.** The entry
+   shell is one deeply nested expression with vararg closures; on some generated bootstraps the Luau
+   lifter raises `ArgumentOutOfRangeException` while re-lifting it, and `Obfuscation.cs` now catches
+   that and keeps the first pass build (fully hardened, just without the VM-inside-a-VM layer) instead
+   of failing the build. The fallback prints one line to stderr (`[DoubleVM] second pass failed`).
+
+2. **Double VM is on by default and verified.** The two defects that made it fail on hello world —
    the 250-handler id collision and the legacy super-operator pass on the re-lifted bootstrap — are
    fixed (see the root-cause table). The second pass keeps VMP, dynamic keys, CFS/CFF, MBA, anti-tamper
    and the mutated shell; it skips fusion, legacy super operators and integrity checks as described
    above. `IB3_DISABLE=DOUBLE_VM` (or the `Standard` preset) still gives a single-VM build.
 
-2. **AST rewriters remain the least predictable layer.** `ControlFlowFlattener`, `ControlFlowRewriter`,
+3. **AST rewriters remain the least predictable layer.** `ControlFlowFlattener`, `ControlFlowRewriter`,
    `OpaquePredicateRewriter` and `Modulizer` move statements into functions and state machines. Several
    long standing VM failures came from that interaction rather than from the VM itself (capture
    instructions pruned as dead code, `...` reads hoisted into a nested function, numeric `for` headers
    with a step split across cases). `IB3_NO_CFF=1`, `IB3_NO_FLATTEN=1`, `IB3_NO_CFR=1`,
    `IB3_NO_OPAQUE=1` and `IB3_DISABLE=MODULIZE` isolate them.
 
-3. **Upstream correctness is now covered by tests.** `tests/runtime/*.lua` plus `tools/luau_test.sh`
+4. **Upstream correctness is now covered by tests.** `tests/runtime/*.lua` plus `tools/luau_test.sh`
    run a corpus of 20 programs (tables, `ipairs`/`pairs`, closures, upvalues, recursion, varargs,
    metatables, string/table libraries, method calls, error handling, Roblox-shaped `Instance.new`
    calls, a benchmark loop) through the reference Luau 0.685 interpreter and compare output. Both

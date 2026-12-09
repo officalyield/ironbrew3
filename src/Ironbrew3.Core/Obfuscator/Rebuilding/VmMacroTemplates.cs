@@ -103,16 +103,14 @@ end)()
     }
 
     /// <summary>Bytecode integrity guard. Returns the recomputed checksum of the loaded image.</summary>
-    public static string IntegrityGuard(int expected) => $@"
+    public static string IntegrityGuard(int expected, string trapName) => $@"
 local function ib_integrity()
     local ib_sum = 17
     for ib_i = 1, #ib_image do
         ib_sum = (ib_sum * 31 + string_byte(ib_image, ib_i)) % 2147483647
     end
     if ib_sum ~= {expected} then
-        while true do
-            ib_sum = ib_sum
-        end
+        {trapName} = ({trapName} or 0) + 1
     end
     return ib_sum
 end
@@ -128,7 +126,7 @@ ib_integrity()
     /// instructions made long runs quadratic (a 46 KB VM script went from 0.3 s to 57 s), and a patch
     /// that survives the length check still has to keep every sampled window intact.
     /// </summary>
-    public static string IntegrityHook(int expected, int expectedLength, int[] sampleOffsets, int sampleChecksum) => $@"
+    public static string IntegrityHook(int expected, int expectedLength, int[] sampleOffsets, int sampleChecksum, string trapName) => $@"
         ib_ticks = ib_ticks + 1
         if ib_ticks == 1 then
             local ib_sum = 17
@@ -136,15 +134,11 @@ ib_integrity()
                 ib_sum = (ib_sum * 31 + string_byte(bytecode, ib_i)) % 2147483647
             end
             if ib_sum ~= {expected} then
-                while true do
-                    ib_sum = ib_sum
-                end
+                {trapName} = ({trapName} or 0) + 1
             end
         elseif ib_ticks % 65536 == 0 then
             if #bytecode ~= {expectedLength} then
-                while true do
-                    ib_sum = 0
-                end
+                {trapName} = ({trapName} or 0) + 1
             end
             local ib_sum = 17
             for ib_i = 1, {sampleOffsets.Length} do
@@ -154,9 +148,7 @@ ib_integrity()
                 end
             end
             if ib_sum ~= {sampleChecksum} then
-                while true do
-                    ib_sum = ib_sum
-                end
+                {trapName} = ({trapName} or 0) + 1
             end
         end
 ";
@@ -180,45 +172,8 @@ local ib_ticks = 0
 local ib_traps = 0
 ";
 
-    /// <summary>
-    /// Mutated entry shell: the exposed value is a locked metatable object whose <c>__call</c> runs
-    /// the VM, instead of the classic bare <c>return (function() ... end)()</c> shape that every
-    /// Ironbrew signature matcher looks for.
-    /// </summary>
-    public static string OuterShell(string entry) => $@"
-local function ib_shell()
-    local ib_entry = {entry}
-    local ib_carrier = {{}}
-    local ib_meta = {{
-        __metatable = 'ironbrew',
-        __call = function(ib_self, ...)
-            return ib_entry(...)
-        end,
-        __index = function(ib_self, ib_key)
-            if ib_key == 'run' then
-                return ib_entry
-            end
-            return nil
-        end,
-        __newindex = function(ib_self, ib_key, ib_value)
-            if ib_key == nil then
-                return
-            end
-            rawset(ib_self, ib_key, ib_value)
-        end,
-        __tostring = function(ib_self)
-            return 'ironbrew'
-        end,
-        __len = function(ib_self)
-            return 0
-        end
-    }}
-    return setmetatable(ib_carrier, ib_meta)
-end
+    /* The entry shell lives in ScriptWrapper: the generated chunk is a single
+       `return setmetatable((function(...) BODY end)(...), META):field()(...)` expression, so no
+       top level preamble (`local x = ...`, comments, shell function) can appear before it. */
 
-return ib_shell()(...)
-";
-
-    /// <summary>Classic entry, kept for the standard preset.</summary>
-    public static string PlainEntry(string entry) => $"return {entry}()\n";
 }

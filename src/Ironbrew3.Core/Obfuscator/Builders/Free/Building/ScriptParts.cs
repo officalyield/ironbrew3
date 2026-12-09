@@ -167,7 +167,8 @@ end
 if string_char and coro_create and string_unpack and to_number and string_gsub and math_floor and
    coro_yield and mpairs and mipairs and exception and typeof and table_unpack and coro_resume and protected_call then 
 else
-	output('Your Lua version is missing functions required by {ObfuscatorName}!')
+-- Host is missing a primitive the VM needs. The reference builds printed a diagnostic here; that is a
+-- free hint, so the check just falls through and the VM derails on its own (no message, no banner).
 end
 	";
 	public const string CharacterSet = @"
@@ -456,6 +457,7 @@ local function wrapClosure(module, proto, upvals)
 	WRAPPERDECLARE7
     while true do
       INTEGRITY_HOOK
+      POISON_HOOK
       local inst = instructions[pc];
       pc = pc + 1;
 
@@ -494,7 +496,8 @@ local function wrapClosure(module, proto, upvals)
     if result[1] then
       return table_unpack(result, 2, result.n);
     else
-      exception('{ObfuscatorName} VM Error: \n' .. result[2], 0);
+      POISON_GUARD
+      exception(result[2], 0);
     end;
   end;
   return wrapped;

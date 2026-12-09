@@ -53,6 +53,36 @@ public static class Ib3Random
 
     public static int GetInt32(int maxValue) => GetInt32(0, maxValue);
 
+    private const string LowerAlpha = "abcdefghijklmnopqrstuvwxyz";
+    private const string MixedAlpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+    /// <summary>
+    /// A short random Lua identifier, used for the generated (non user facing) names that must not
+    /// look like the descriptive names in the templates: the carrier entry field, the poison flag.
+    /// First character is always a letter, so the result is always a valid identifier.
+    /// </summary>
+    public static string RandomIdentifier(int length)
+    {
+        if (length < 1) length = 1;
+        var builder = new System.Text.StringBuilder(length);
+        builder.Append(LowerAlpha[GetInt32(LowerAlpha.Length)]);
+        for (var i = 1; i < length; i++)
+            builder.Append(MixedAlpha[GetInt32(MixedAlpha.Length)]);
+
+        return builder.ToString();
+    }
+
+    /// <summary>A short random lowercase alphanumeric string (used for sentinels and keys).</summary>
+    public static string RandomString(int length)
+    {
+        if (length < 1) length = 1;
+        var builder = new System.Text.StringBuilder(length);
+        for (var i = 0; i < length; i++)
+            builder.Append(MixedAlpha[GetInt32(MixedAlpha.Length)]);
+
+        return builder.ToString();
+    }
+
     public static int GetInt32(int minValue, int maxValue)
     {
         Initialise();
