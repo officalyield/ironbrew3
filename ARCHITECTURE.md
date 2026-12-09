@@ -154,9 +154,22 @@ statements and used to split a bare `for` loop across state machine cases.
 ### Double VM — `Obfuscation.cs`
 
 `FREE_VERSION_DOUBLE_VM` feeds the generated VM script back through the whole pipeline: second pass
-gets its own keys, opcode permutation, dispatcher split and entry shell, so the bootstrap produced by
-the first pass is itself virtualised. Guarded by a 2.5 MB input cap. **Off by default** (see Known
-issues).
+gets its own keys, opcode permutation, dispatcher split, CFS/CFF, MBA, anti-tamper and entry shell, so
+the bootstrap produced by the first pass is itself virtualised. Guarded by a 2.5 MB input cap.
+**On by default** (`IB3_DISABLE=DOUBLE_VM` turns it off; the `Standard` preset also turns it off).
+
+Three passes are deliberately skipped on the **second** pass because the input there is a generated
+bootstrap — one prototype of several thousand instructions — rather than user code:
+
+* super instruction fusion — no benefit on a one-shot bootstrap, and its long-range jumps used to
+  corrupt the re-lifted dispatcher when instructions were removed;
+* the legacy `SUPEROPERATORS` pass — it only runs when fusion is off, and on a prototype that large
+  it emitted `SUPEROP` instructions with unpacked operands. Those serialized as dispatcher id 0 / a
+  stale handler and produced `attempt to index function with number` / `arithmetic on nil` failures
+  that moved with the build seed;
+* the integrity hook — it checksums the decoded image, but the outer layer re-ciphers that image, so
+  the inner guard saw a mismatch and spun in its trap loop. Startup and periodic integrity checks
+  stay on for the outer (first) layer and for every single-VM build.
 
 ## Flags and presets
 
@@ -205,6 +218,7 @@ Environment switches (debugging / CI):
 | `IB3_NO_FLATTEN=1` / `IB3_NO_CFR=1` / `IB3_NO_OPAQUE=1` | skip one AST rewriter |
 | `IB3_FUSE_ONLY=<OPCODE>` | restrict instruction fusion to one leading opcode |
 | `IB3_AT=all\|modules\|m1\|m2\|m3\|probe` | narrow the anti-tamper suite |
+| `IB3_NO_JUMP_CHECK=1` | downgrade the post-`FinalizeJumps` target validation from a build error to a warning |
 
 `tools/local_build.sh` compiles `Ironbrew3.Core` and `Ironbrew3.CLI` with Roslyn directly (reference
 assemblies from the SDK pack plus DLLs unpacked from NuGet packages) for environments where
@@ -226,15 +240,16 @@ Every entry below was reproduced on Luau 0.685 with a fixed `IB3_SEED` and is co
 | `attempt to index function with …` from a decoy handler | a pass-created JUMP handler had no enum, so it serialized as id 0 | the opcode → handler map is completed from the reflective handler set before enums are assigned |
 | 57 s startup on a 46 KB payload | the integrity hook hashed the whole image every 4 096 instructions (quadratic) | full hash once at startup, sampled windows afterwards |
 | anti-tamper/hook probes never ran | the prologue was attached by text round trip, the parse failed and the error was swallowed | the prologue is merged as statements and a failure is reported |
+| Double VM failed on hello world, error moved with the seed (`attempt to index function with number`, `arithmetic on nil/mod`) | opcode ids were rotated with a hard-coded `% 250`, but the re-lifted bootstrap has 280–380 handlers: 30+ distinct handlers collapsed onto the same dispatcher id. Separately, several enum allocators drew from `[0,250)` and span forever once that set filled, and the legacy `SUPEROPERATORS` pass (active on the 2nd pass because fusion is skipped) emitted malformed `SUPEROP` operands | `Ib3Random.EnumSpace = 4096` shared by every enum allocator and the VMP rotation (ids are 4-byte ints; a wider space is a true permutation); decoy gap filling bounded to small gaps so compile time stays flat; the 2nd pass skips fusion, legacy super operators and the integrity hook (see Double VM above) |
+| silent jump corruption could serialize as `D = 0` | `FinalizeJumps()` computed `IndexOf(ref) + 1` and a missing reference silently became 0 | `ValidateJumps()` runs at the end of every `FinalizeJumps()`, checks existence/bounds of every direct jump, `CFO_JUMP_XOR` and `CFO_DISPATCH` aux target, and throws a build-time diagnostic (`IB3_NO_JUMP_CHECK=1` downgrades to a warning) |
 
 ## Known issues
 
-1. **Double VM is not default yet.** The second pass virtualises the generated bootstrap (a single
-   prototype of several thousand instructions). With the full hardening set enabled on that pass the
-   produced script still fails on hello-world input (`attempt to index function with number`), and the
-   bootstrap is then also interpreted twice, which costs an order of magnitude in startup time. It is
-   therefore opt-in (`FREE_VERSION_DOUBLE_VM` / `IB3_PRESET=maximum` minus
-   `IB3_DISABLE=DOUBLE_VM`), and the flag is verified working for reduced pass sets only.
+1. **Double VM is on by default and verified.** The two defects that made it fail on hello world —
+   the 250-handler id collision and the legacy super-operator pass on the re-lifted bootstrap — are
+   fixed (see the root-cause table). The second pass keeps VMP, dynamic keys, CFS/CFF, MBA, anti-tamper
+   and the mutated shell; it skips fusion, legacy super operators and integrity checks as described
+   above. `IB3_DISABLE=DOUBLE_VM` (or the `Standard` preset) still gives a single-VM build.
 
 2. **AST rewriters remain the least predictable layer.** `ControlFlowFlattener`, `ControlFlowRewriter`,
    `OpaquePredicateRewriter` and `Modulizer` move statements into functions and state machines. Several

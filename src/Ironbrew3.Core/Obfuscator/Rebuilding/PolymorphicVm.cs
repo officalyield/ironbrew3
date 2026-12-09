@@ -87,7 +87,16 @@ internal static class PolymorphicVm
     /// <summary>
     /// Renumbers every handler through a build specific permutation. Serializer and dispatcher both
     /// read <see cref="Virtual.Enum"/>, so rotating the value here is enough.
+    ///
+    /// The modulus MUST exceed every assigned enum. A fixed 250 was enough for the small scripts the
+    /// free pipeline was built around, but a double-VM second pass lifts a generated bootstrap that
+    /// uses every Luau opcode; with decoys that is 280+ handlers. Folding those back into [0,250)
+    /// made 30+ distinct handlers share an id, so the serializer emitted the wrong dispatcher id and
+    /// the VM jumped into an unrelated handler ("attempt to index function with number" / arithmetic
+    /// on nil). Enums travel as 4-byte ints, so a large prime keeps the rotation a true permutation.
     /// </summary>
+    private const int EnumRotationModulus = Ib3Random.EnumSpace;
+
     public static int RotateOpcodeIds(Module module, List<Virtual> virtuals, HashSet<int> existingEnumMapping)
     {
         if (!Enabled || virtuals.Count == 0)
@@ -96,7 +105,7 @@ internal static class PolymorphicVm
         var offset = Ib3Random.GetInt32(1, 200);
 
         foreach (var @virtual in virtuals)
-            @virtual.Enum = (@virtual.Enum + offset) % 250;
+            @virtual.Enum = (@virtual.Enum + offset) % EnumRotationModulus;
 
         /* Instructions that pinned a handler id (super opcodes, CFF states) move with the rotation. */
         foreach (var prototype in module.Prototypes)
@@ -106,7 +115,7 @@ internal static class PolymorphicVm
             foreach (var instruction in prototype.Instructions)
             {
                 if (instruction.EnumOverride is { } pinned)
-                    instruction.EnumOverride = (pinned + offset) % 250;
+                    instruction.EnumOverride = (pinned + offset) % EnumRotationModulus;
             }
         }
 

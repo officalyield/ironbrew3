@@ -7,6 +7,20 @@ internal class Module
 {
     private static readonly Encoding LuaEncoding = Encoding.GetEncoding(28591);
 
+    /// <summary>Every opcode whose <c>D</c> operand is an absolute 1-based instruction index.</summary>
+    private static readonly HashSet<Opcode> DirectJumpOpcodes = new()
+    {
+        Opcode.FORNLOOP_STATIC_MUTATED, Opcode.FORNLOOP, Opcode.FORNPREP, Opcode.FORGLOOP,
+        Opcode.FORGLOOP_DEFAULT, Opcode.FORGLOOP_GENERIC, Opcode.FORGPREP_INEXT,
+        Opcode.FORGPREP_NEXT, Opcode.FORGPREP, Opcode.FORGPREP_END,
+        Opcode.JUMP, Opcode.JUMPIF, Opcode.JUMPIFNOT, Opcode.JUMPIFEQ, Opcode.JUMPIFLE,
+        Opcode.JUMPIFLT, Opcode.JUMPIFNOTEQ, Opcode.JUMPIFNOTLE, Opcode.JUMPIFNOTLT,
+        Opcode.JUMPXEQKNIL_0, Opcode.JUMPXEQKNIL_1, Opcode.JUMPXEQKB_0_0,
+        Opcode.JUMPXEQKB_0_1, Opcode.JUMPXEQKB_1_0, Opcode.JUMPXEQKB_1_1,
+        Opcode.JUMPXEQKN_0, Opcode.JUMPXEQKN_1, Opcode.JUMPXEQKS_0, Opcode.JUMPXEQKS_1,
+        Opcode.CFO_JUMP, Opcode.CFO_OPAQUE_TRUE, Opcode.CFO_OPAQUE_FALSE
+    };
+
     public Prototype InitialPrototype;
     
     public readonly List<Constant> Constants;
@@ -137,6 +151,68 @@ internal class Module
     }
 
     /// <summary>
+    /// Verify that every jump operand finalized by <see cref="FinalizeJumps"/> still points at an
+    /// instruction that exists in its prototype, and that an invalid reference never silently
+    /// serialized as <c>D = 0</c>. A dangling reference is always a compiler bug (a pass removed a
+    /// target without retargeting its back references), so it is reported as a build-time failure.
+    /// </summary>
+    public void ValidateJumps()
+    {
+        var problems = new List<string>();
+
+        for (var pi = 0; pi < Prototypes.Count; pi++)
+        {
+            var instructions = Prototypes[pi].Instructions;
+            if (instructions is null) continue;
+
+            var positions = new Dictionary<Instruction, int>(ReferenceEqualityComparer.Instance);
+            for (var i = 0; i < instructions.Count; i++)
+                positions[instructions[i]] = i;
+
+            for (var i = 0; i < instructions.Count; i++)
+            {
+                var instruction = instructions[i];
+
+                if (DirectJumpOpcodes.Contains(instruction.Opcode))
+                {
+                    if (instruction.JumpReference is not { } target)
+                    {
+                        problems.Add($"proto {pi} ins {i} {instruction.Opcode}: missing jump target (D={instruction.D})");
+                        continue;
+                    }
+
+                    if (!positions.TryGetValue(target, out var targetIndex))
+                    {
+                        problems.Add($"proto {pi} ins {i} {instruction.Opcode}: dangling jump target (removed instruction, D={instruction.D})");
+                        continue;
+                    }
+
+                    if (instruction.D != targetIndex + 1)
+                        problems.Add($"proto {pi} ins {i} {instruction.Opcode}: D={instruction.D} but target index is {targetIndex + 1}");
+                }
+
+                if (instruction.Opcode is Opcode.CFO_JUMP_XOR && instruction.JumpReference is not null &&
+                    !positions.ContainsKey(instruction.JumpReference))
+                    problems.Add($"proto {pi} ins {i} CFO_JUMP_XOR: dangling jump target (D={instruction.D})");
+
+                if (instruction.Opcode is Opcode.CFO_DISPATCH && instruction.AuxJumpReferences is { } auxRefs)
+                {
+                    for (var k = 0; k < auxRefs.Count; k++)
+                        if (!positions.ContainsKey(auxRefs[k]))
+                            problems.Add($"proto {pi} ins {i} CFO_DISPATCH aux[{k}]: dangling jump target");
+                }
+            }
+        }
+
+        if (problems.Count == 0) return;
+
+        var summary = $"[IB3 jump validation] {problems.Count} invalid jump target(s): {string.Join(" | ", problems.Take(12))}";
+        Console.Error.WriteLine(summary);
+        if (Environment.GetEnvironmentVariable("IB3_NO_JUMP_CHECK") != "1")
+            throw new InvalidOperationException(summary);
+    }
+
+    /// <summary>
     /// Rewrites every jump operand to the absolute 1-based index of its target instruction.
     ///
     /// It is deliberately separate from <see cref="PrepareForLua"/>: constant indices are frozen by
@@ -217,6 +293,8 @@ internal class Module
                 }
             }
         }
+
+        ValidateJumps();
     }
 
     public override string ToString()

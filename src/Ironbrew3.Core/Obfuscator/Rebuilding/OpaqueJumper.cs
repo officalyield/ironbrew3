@@ -61,7 +61,7 @@ internal static class OpaqueJumper
         int number;
         do
         {
-            number = Ib3Random.GetInt32(0, 250);
+            number = Ib3Random.GetInt32(0, Ib3Random.EnumSpace);
         } while (existingEnumMapping.Contains(number));
         existingEnumMapping.Add(number);
         return number;

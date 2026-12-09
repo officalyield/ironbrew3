@@ -41,7 +41,7 @@ public static class FeatureFlag
         { Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, false }, // bytecode + VM self checksumming traps
         { Feature.FREE_VERSION_HOT_PATH_NATIVE, true },             // keep hot loops / Instance.new on the fast path
         { Feature.FREE_VERSION_MACROS, true },                      // IB_* macros and marker macros
-        { Feature.FREE_VERSION_DOUBLE_VM, false },                  // second obfuscation pass over the VM (needs a working base VM)
+        { Feature.FREE_VERSION_DOUBLE_VM, true },                   // second obfuscation pass over the VM (on by default; the outer layer skips fusion, legacy super operators and integrity checks)
 
         /* Debugging */
         { Feature.IGNORE_MINIFY_STEP, false },

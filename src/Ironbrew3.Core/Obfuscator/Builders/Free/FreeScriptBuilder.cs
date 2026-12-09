@@ -468,7 +468,11 @@ internal class FreeScriptBuilder : ScriptBuilder
         var previousEnum = -1;
         foreach (var @virtual in orderedVirtuals)
         {
-            if (previousEnum + 1 != @virtual.Enum && FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS))
+            /* Fill only small gaps. With a wide dispatcher-id space a large gap is normal (the ids
+               are drawn from 4096 slots, not packed), and walking it would append thousands of dead
+               handlers for no security gain. The dedicated decoy budget above already supplies them. */
+            if (previousEnum + 1 != @virtual.Enum && @virtual.Enum - previousEnum <= 8 &&
+                FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_DEAD_VIRTUALS))
             {
                 for (var nopEnum = previousEnum + 1; nopEnum < @virtual.Enum; nopEnum++)
                 {

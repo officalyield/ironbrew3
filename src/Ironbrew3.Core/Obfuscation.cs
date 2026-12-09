@@ -250,13 +250,25 @@ public static class IB3
             result.Length is > 0 and <= DoubleVmMaxSourceBytes)
         {
             /* The second pass virtualises the bootstrap itself, which is a single prototype of several
-               thousand instructions. Instruction fusion is skipped there: it gives nothing on a payload
-               that already runs once, and on prototypes of that size it interacts badly enough with the
-               long range jumps of the generated dispatcher to produce a script that no longer runs.
-               Every other hardening pass (VMP, dynamic keys, CFS/CFF, MBA, dead virtuals, integrity,
-               anti-tamper) stays on for the outer layer. */
+               thousand instructions. Three passes are skipped there because they are either useless on
+               a payload that already runs once or actively break the re-lifted dispatcher:
+
+                 * super instruction fusion gives nothing on a one-shot bootstrap and its long-range
+                   jumps interact badly with a prototype of that size;
+                 * the legacy SUPEROPERATORS pass then takes its place (it only runs when fusion is off)
+                   and emits SUPEROP instructions with unpacked operands, which dispatch into an
+                   unrelated handler ("attempt to index function with number" / arithmetic on nil);
+                 * the startup/periodic integrity hook checksums the decoded image, but the outer layer
+                   re-ciphers that image, so the inner guard sees a mismatch and spins in its trap loop.
+
+               Every other hardening pass (VMP, dynamic keys, CFS/CFF, MBA, dead virtuals, anti-tamper)
+               stays on for the outer layer. */
             var fusionWasEnabled = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS);
+            var legacySuperWasEnabled = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS);
+            var integrityWasEnabled = FeatureFlag.IsEnabled(Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS);
             FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS, false);
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS, false);
+            FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, false);
 
             try
             {
@@ -268,6 +280,8 @@ public static class IB3
             finally
             {
                 FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPERINSTRUCTIONS, fusionWasEnabled);
+                FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_SUPEROPERATORS, legacySuperWasEnabled);
+                FeatureFlag.Set(Feature.FREE_VERSION_GENERATES_INTEGRITY_CHECKS, integrityWasEnabled);
             }
         }
 

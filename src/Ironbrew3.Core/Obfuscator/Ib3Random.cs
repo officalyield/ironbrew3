@@ -18,6 +18,16 @@ namespace Ironbrew3.Core;
 /// </summary>
 public static class Ib3Random
 {
+    /// <summary>
+    /// Size of the dispatcher-id space. Every handler, opaque-jumper state and CFF state draws a
+    /// unique id from this range. It used to be 250, which is smaller than the handler count of a
+    /// double-VM second pass (a generated bootstrap uses every Luau opcode plus decoys): the
+    /// rejection-sampling loops then spun forever and the VMP rotation folded distinct handlers onto
+    /// the same id. 4096 is well above any realistic handler count yet small enough that the
+    /// dispatcher's decoy gap-filling stays linear in this space rather than in the id magnitude.
+    /// </summary>
+    public const int EnumSpace = 4096;
+
     private static bool _initialised;
     private static uint _state;
 

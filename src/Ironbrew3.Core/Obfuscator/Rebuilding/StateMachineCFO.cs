@@ -200,7 +200,7 @@ internal static class StateMachineCFO
     private static int AllocateEnum(HashSet<int> map)
     {
         int n;
-        do { n = Ib3Random.GetInt32(0, 250); } while (map.Contains(n));
+        do { n = Ib3Random.GetInt32(0, Ib3Random.EnumSpace); } while (map.Contains(n));
         map.Add(n);
         return n;
     }
